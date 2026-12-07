@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'cangci-test-'));
 process.env.DATA_FILE = path.join(temporary, 'rooms.json');
@@ -140,9 +142,18 @@ test('单人试词展示候选答案，并为自由词条计算与游戏相同�
   const wordsResponse = await fetch(base + '/api/lab/words');
   const words = await wordsResponse.json();
   assert.equal(wordsResponse.status, 200);
-  assert(words.total >= 7500);
+  assert(words.total >= 4000 && words.total <= 5000);
   assert.equal(words.words.length, 60);
   assert.equal(new Set(words.words).size, 60);
+  assert(words.words.every(word => [...word].length >= 2 && [...word].length <= 3));
+  const pool = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)),
+    'answerbank.json'), 'utf8'));
+  for (const familiar of ['家人', '面条', '公司']) {
+    assert(pool.words.includes(familiar), `${familiar} 应进入常见词答案池`);
+  }
+  for (const nicheName of ['石首市', '随州市']) {
+    assert(!pool.words.includes(nicheName), `${nicheName} 不适合随机信封`);
+  }
   const matched = await post('lab/score', { answer: '量子纠缠', clue: '粒子物理' });
   assert(Number.isFinite(matched.score));
   assert(matched.score >= 0 && matched.score <= 100);
@@ -163,7 +174,7 @@ test('单人试词展示候选答案，并为自由词条计算与游戏相同�
     assert(result.signals[signal] > 0, `${answer}/${clue} 缺少 ${signal}`);
   }
   const unrelated = await post('lab/score', { answer: '苹果', clue: '汽车' });
-  assert(unrelated.score < 45);
+  assert(unrelated.score < 50);
   await post('lab/score', { answer: 'abc', clue: '苹果' }, 400);
 });
 
@@ -178,6 +189,8 @@ test('强关联、同类、弱关联和无关词落入对应分档', async () =>
     ['面包', '面条', 50, 85],
     ['猫', '狗', 85, 95],
     ['苹果', '刀子', 50, 85],
+    ['医生', '药物', 85, 95],
+    ['咖啡', '早晨', 50, 85],
     ['苹果', '汽车', 0, 50],
     ['匕首', '苹果', 0, 50]
   ];
@@ -205,6 +218,37 @@ test('亲缘近义和成员关系高于泛泛的人际关系', async () => {
     const { score } = await post('lab/score', { answer, clue });
     assert(score >= minimum && score < maximum,
       `${answer}/${clue} 得 ${score}，期望 ${minimum}–${maximum}`);
+  }
+});
+
+test('可选远端关系服务提高分数，服务故障时退回本地分数', async () => {
+  const remote = http.createServer(async (request, response) => {
+    assert.equal(request.url, '/api/generate');
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    assert.equal(JSON.parse(body).model, 'test-model');
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ response: JSON.stringify({
+      band: 'strong', confidence: 0.8
+    }) }));
+  });
+  await new Promise(resolve => remote.listen(0, '127.0.0.1', resolve));
+  process.env.REMOTE_OLLAMA_URL = 'http://127.0.0.1:' + remote.address().port;
+  process.env.REMOTE_OLLAMA_MODEL = 'test-model';
+  process.env.REMOTE_OLLAMA_TIMEOUT_MS = '1000';
+  try {
+    const promoted = await post('lab/score', { answer: '咖啡', clue: '清晨' });
+    assert(promoted.score >= 95);
+    assert(promoted.signals.remote >= 95);
+    await new Promise(resolve => remote.close(resolve));
+    const fallback = await post('lab/score', { answer: '茶杯', clue: '早晨' });
+    assert(Number.isFinite(fallback.score));
+    assert.equal(fallback.signals.remote, undefined);
+  } finally {
+    if (remote.listening) await new Promise(resolve => remote.close(resolve));
+    delete process.env.REMOTE_OLLAMA_URL;
+    delete process.env.REMOTE_OLLAMA_MODEL;
+    delete process.env.REMOTE_OLLAMA_TIMEOUT_MS;
   }
 });
 

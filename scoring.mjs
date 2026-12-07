@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pinyin } from 'pinyin-pro';
 import { cosineSimilarity } from './similarity.mjs';
+import { remoteConfigured, remoteRelationScore } from './remote-relation.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const lexicon = JSON.parse(fs.readFileSync(path.join(root, 'lexicon.json'), 'utf8'));
@@ -14,10 +15,14 @@ const variantCache = new Map();
 const categoryVariantCache = new Map();
 const conceptWords = new Map();
 const hierarchyChildCounts = new Map();
+const locationCounts = new Map();
 const wordnetChildCounts = new Map();
 for (const relation of Object.values(conceptNet)) {
   for (const parent of relation.hierarchy || []) {
     hierarchyChildCounts.set(parent, (hierarchyChildCounts.get(parent) || 0) + 1);
+  }
+  for (const location of relation.location || []) {
+    locationCounts.set(location, (locationCounts.get(location) || 0) + 1);
   }
 }
 for (const relation of Object.values(lexicon.relations)) {
@@ -89,6 +94,14 @@ function ancestors(word) {
   }
   ancestorCache.set(word, found);
   return found;
+}
+
+const placeConcepts = new Set([
+  ...concepts('建筑物'), ...concepts('地点'), ...concepts('场所')
+]);
+function isPhysicalPlace(word) {
+  const parents = ancestors(word);
+  return [...placeConcepts].some(concept => parents.has(concept));
 }
 
 function categoryVariants(word) {
@@ -201,6 +214,11 @@ function lexicalSignals(a, b, cosine) {
   if (connected('location')) scene = Math.max(scene, 89);
   if (connected('part')) scene = Math.max(scene, 88);
   if (connected('related')) scene = Math.max(scene, 75);
+  if (cosine >= 0.5 && (directA.location || []).some(location =>
+    [...location].length >= 2 && (locationCounts.get(location) || 0) <= 200 &&
+    isPhysicalPlace(location) && (directB.location || []).includes(location))) {
+    scene = Math.max(scene, 85);
+  }
   const strongKinds = ['purpose', 'causes', 'capable'];
   if (strongKinds.some(connected)) {
     scene = Math.max(scene, verbs.has(a) || verbs.has(b) ? 97 : 82);
@@ -234,12 +252,14 @@ function soundSignal(a, b) {
   return matching >= 2 ? Math.min(64, 26 + matching * 10) : 0;
 }
 
-export async function scoreWords(a, b) {
+export async function scoreWords(a, b, { useRemote = true } = {}) {
   if (a === b) return { score: 100, signals: { identical: 100 } };
-  const key = [a, b].sort().join('\0');
+  const tryRemote = useRemote && remoteConfigured();
+  const key = [a, b].sort().join('\0') + (tryRemote ? '\0remote' : '\0local');
   if (resultCache.has(key)) return resultCache.get(key);
   const cosine = await cosineSimilarity(a, b);
-  const semantic = clamp(96 * Math.pow(Math.max(0, (cosine - 0.42) / 0.38), 0.65));
+  const semantic = clamp(cosine < 0.49 ?
+    (cosine - 0.35) / 0.14 * 49 : 50 + (cosine - 0.49) / 0.31 * 45);
   const lexical = lexicalSignals(a, b, cosine);
   const category = await categoryBridge(a, b, cosine);
   lexical.hierarchy = Math.max(lexical.hierarchy, category.hierarchy);
@@ -261,10 +281,17 @@ export async function scoreWords(a, b) {
   const ceiling = ranked[0] >= 95 ? 99.9 : ranked[0] >= 85 ? 94.9 :
     ranked[0] >= 50 ? 84.9 : 49.9;
   const supportWeight = ranked[0] >= 95 ? 0.02 : ranked[0] >= 85 ? 0.03 : 0.05;
-  const score = round(Math.min(ceiling, ranked[0] + ranked[1] * supportWeight));
+  let score = round(Math.min(ceiling, ranked[0] + ranked[1] * supportWeight));
+  const remote = tryRemote && score < 95 ? await remoteRelationScore(a, b) : null;
+  if (remote && remote.score > score) {
+    score = remote.score;
+    signals.remote = remote.score;
+  }
   const result = { score, signals };
-  if (resultCache.size >= 20000) resultCache.delete(resultCache.keys().next().value);
-  resultCache.set(key, result);
+  if (!tryRemote || remote || score >= 95) {
+    if (resultCache.size >= 20000) resultCache.delete(resultCache.keys().next().value);
+    resultCache.set(key, result);
+  }
   return result;
 }
 

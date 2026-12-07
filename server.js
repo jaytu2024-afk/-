@@ -24,10 +24,11 @@ let bank;
 
 function loadBank() {
   const parsed = JSON.parse(fs.readFileSync(bankPath, 'utf8'));
-  if (!Array.isArray(parsed.words) || parsed.words.length < 5000 ||
+  if (!Array.isArray(parsed.words) || parsed.words.length < 3000 ||
       new Set(parsed.words).size !== parsed.words.length ||
-      parsed.words.some(word => !validWord(word))) {
-    throw new Error('answerbank.json 需要至少 5000 个不重复的中文名词');
+      parsed.words.some(word => !validWord(word) || [...word].length < 2 ||
+        [...word].length > 3)) {
+    throw new Error('answerbank.json 需要至少 3000 个不重复的 2–3 字中文名词');
   }
   return parsed;
 }
@@ -70,10 +71,10 @@ async function closestWord(secret, shown) {
   }
   const scored = [];
   for (const word of new Set(candidates)) {
-    scored.push({ word, score: await similarity(secret, word) });
+    scored.push({ word, score: (await scoreWords(secret, word, { useRemote: false })).score });
   }
   scored.sort((a, b) => b.score - a.score);
-  return scored[0];
+  return { word: scored[0].word, score: await similarity(secret, scored[0].word) };
 }
 
 function saveRooms() {
@@ -184,12 +185,15 @@ function publish(room) {
   schedule(room);
 }
 
+function wordTiers() {
+  const first = Math.floor(bank.words.length * 0.5);
+  const second = Math.floor(bank.words.length * 0.85);
+  return [bank.words.slice(0, first), bank.words.slice(first, second),
+    bank.words.slice(second)];
+}
+
 function createEnvelopeSet(count) {
-  const tiers = [
-    shuffle(bank.words.slice(0, 2000)),
-    shuffle(bank.words.slice(2000, 5000)),
-    shuffle(bank.words.slice(5000))
-  ];
+  const tiers = wordTiers().map(shuffle);
   return Array.from({ length: count }, () => shuffle([
     tiers[0].pop(), tiers[0].pop(), tiers[1].pop(), tiers[1].pop(), tiers[2].pop()
   ]));
@@ -507,11 +511,8 @@ export function createGameServer() {
         return;
       }
       if (request.method === 'GET' && url.pathname === '/api/lab/words') {
-        json(response, 200, { total: bank.words.length, words: [
-          ...shuffle(bank.words.slice(0, 2000)).slice(0, 20),
-          ...shuffle(bank.words.slice(2000, 5000)).slice(0, 20),
-          ...shuffle(bank.words.slice(5000)).slice(0, 20)
-        ] });
+        json(response, 200, { total: bank.words.length, words: wordTiers()
+          .flatMap(tier => shuffle(tier).slice(0, 20)) });
         return;
       }
       if (request.method === 'POST' && url.pathname === '/api/lab/score') {

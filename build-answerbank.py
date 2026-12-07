@@ -18,18 +18,24 @@ nouns = {row[0] for row in connection.execute('''
     SELECT DISTINCT f.form FROM forms f
     JOIN entries e ON e.rowid = f.entry_rowid
     WHERE f.lexicon_rowid = ? AND e.pos = 'n'
-''', (lexicon_id[0],)) if 1 <= len(row[0]) <= 4 and all('㐀' <= char <= '鿿' for char in row[0])}
+''', (lexicon_id[0],)) if 2 <= len(row[0]) <= 3 and all('㐀' <= char <= '鿿' for char in row[0])}
 
 frequency = {}
 for line in (root / '.source-data' / 'jieba-dict.txt').open(encoding='utf-8'):
     parts = line.split()
-    if len(parts) >= 3 and parts[2] == 'n':
+    if len(parts) < 3 or not (2 <= len(parts[0]) <= 3) or not all(
+            '㐀' <= char <= '鿿' for char in parts[0]):
+        continue
+    if parts[2] == 'n':
         frequency[parts[0]] = int(parts[1])
 
-words = [word for word in nouns if len(word) >= 2 and frequency.get(word, 0) >= 5]
+words = [word for word, count in frequency.items() if count >= 800 or
+         (word in nouns and count >= 150)]
 words.sort(key=lambda word: (-frequency[word], word))
 (root / 'answerbank.json').write_text(json.dumps({
     'source': 'Chinese Open Wordnet 1.1 + jieba dictionary',
+    'minimumJiebaFrequency': 150,
+    'unverifiedNounMinimumFrequency': 800,
     'words': words
 }, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
 print(len(words), 'answer words')

@@ -11,11 +11,18 @@ const conceptNet = JSON.parse(fs.readFileSync(path.join(root, 'conceptnet-zh.jso
 const ancestorCache = new Map();
 const resultCache = new Map();
 const variantCache = new Map();
+const categoryVariantCache = new Map();
 const conceptWords = new Map();
 const hierarchyChildCounts = new Map();
+const wordnetChildCounts = new Map();
 for (const relation of Object.values(conceptNet)) {
   for (const parent of relation.hierarchy || []) {
     hierarchyChildCounts.set(parent, (hierarchyChildCounts.get(parent) || 0) + 1);
+  }
+}
+for (const relation of Object.values(lexicon.relations)) {
+  for (const parent of relation.hypernym || []) {
+    wordnetChildCounts.set(parent, (wordnetChildCounts.get(parent) || 0) + 1);
   }
 }
 for (const [word, concepts] of Object.entries(lexicon.words)) {
@@ -84,7 +91,65 @@ function ancestors(word) {
   return found;
 }
 
-function lexicalSignals(a, b) {
+function categoryVariants(word) {
+  if (categoryVariantCache.has(word)) return categoryVariantCache.get(word);
+  const found = new Map([[word, 0]]);
+  for (const [concept, depth] of ancestors(word)) {
+    if (depth > 2 || (depth > 0 && (wordnetChildCounts.get(concept) || 0) > 100)) {
+      continue;
+    }
+    const names = conceptWords.get(concept) || [];
+    if (names.length > 20) continue;
+    for (const name of names) {
+      if ([...name].length < 2 || [...name].length > 5) continue;
+      if (!found.has(name) || found.get(name) > depth) found.set(name, depth);
+    }
+  }
+  categoryVariantCache.set(word, found);
+  return found;
+}
+
+async function categoryBridge(a, b, cosine) {
+  if (cosine < 0.42) return { hierarchy: 0, synonym: 0 };
+  let hierarchy = 0;
+  let synonym = 0;
+  let membership = false;
+  let nearSynonymEvidence = false;
+  for (const [left, leftDepth] of categoryVariants(a)) {
+    for (const [right, rightDepth] of categoryVariants(b)) {
+      const depth = leftDepth + rightDepth;
+      if (depth > 2 || left === right) continue;
+      const leftEdges = conceptNet[left] || {};
+      const rightEdges = conceptNet[right] || {};
+      const connected = kind => (leftEdges[kind] || []).includes(right) ||
+        (rightEdges[kind] || []).includes(left);
+      const parents = (leftEdges.hierarchy || []).filter(parent =>
+        (rightEdges.hierarchy || []).includes(parent) &&
+        (hierarchyChildCounts.get(parent) || 0) <= 25);
+      if (!connected('part') && !connected('hierarchy') && !parents.length) continue;
+      const pairCosine = depth === 0 ? cosine : await cosineSimilarity(left, right);
+      if (pairCosine < 0.54) continue;
+      if (connected('part') || connected('hierarchy')) {
+        hierarchy = Math.max(hierarchy, depth === 0 ? 90 : depth === 1 ? 88 : 85);
+        if (depth === 0) membership = true;
+      }
+      for (const parent of parents) {
+        if (depth === 0 && cosine < 0.57) continue;
+        hierarchy = Math.max(hierarchy, depth === 0 ? 91 : depth === 1 ? 88 : 85);
+        const sharedPart = (leftEdges.part || []).some(item =>
+          (rightEdges.part || []).includes(item));
+        if (depth === 0 && cosine >= 0.55 && sharedPart && !connected('part')) {
+          nearSynonymEvidence = true;
+        }
+      }
+    }
+  }
+  if (nearSynonymEvidence && !membership &&
+      (!concepts(a).length || !concepts(b).length)) synonym = 96;
+  return { hierarchy, synonym };
+}
+
+function lexicalSignals(a, b, cosine) {
   const left = new Set(concepts(a));
   const right = new Set(concepts(b));
   const shared = [...left].some(concept => right.has(concept));
@@ -117,7 +182,13 @@ function lexicalSignals(a, b) {
   for (const [concept, leftDepth] of leftParents) {
     const rightDepth = rightParents.get(concept);
     if (leftDepth > 0 && rightDepth > 0 && leftDepth <= 3 && rightDepth <= 3) {
-      hierarchy = Math.max(hierarchy, 92 - (leftDepth + rightDepth - 2) * 10);
+      const childCount = wordnetChildCounts.get(concept) || 0;
+      const distance = leftDepth + rightDepth;
+      const siblingScore = distance === 2 ?
+        childCount <= 100 ? 92 : childCount <= 250 ? 85 : 65 :
+        distance === 3 ? childCount <= 25 ? 82 : childCount <= 100 ? 75 : 60 :
+        childCount <= 25 ? 72 : 58;
+      hierarchy = Math.max(hierarchy, siblingScore);
     }
   }
   const directA = conceptNet[a] || {};
@@ -142,8 +213,10 @@ function lexicalSignals(a, b) {
     const sameHead = a.endsWith(parent) && b.endsWith(parent) &&
       [...a].length > [...parent].length && [...b].length > [...parent].length;
     const childCount = hierarchyChildCounts.get(parent) || 0;
-    hierarchy = Math.max(hierarchy, sameHead ? 93 :
-      childCount <= 25 ? 91 : childCount <= 150 ? 85 : 78);
+    const categoryScore = sameHead ? 93 :
+      cosine >= 0.57 ? childCount <= 25 ? 91 : childCount <= 150 ? 85 : 78 :
+      cosine >= 0.5 ? childCount <= 25 ? 78 : 75 : 65;
+    hierarchy = Math.max(hierarchy, categoryScore);
   }
   return { synonym, opposite, hierarchy, scene };
 }
@@ -167,7 +240,10 @@ export async function scoreWords(a, b) {
   if (resultCache.has(key)) return resultCache.get(key);
   const cosine = await cosineSimilarity(a, b);
   const semantic = clamp(96 * Math.pow(Math.max(0, (cosine - 0.42) / 0.38), 0.65));
-  const lexical = lexicalSignals(a, b);
+  const lexical = lexicalSignals(a, b, cosine);
+  const category = await categoryBridge(a, b, cosine);
+  lexical.hierarchy = Math.max(lexical.hierarchy, category.hierarchy);
+  lexical.synonym = Math.max(lexical.synonym, category.synonym);
   lexical.scene = Math.max(lexical.scene, strongBridge(a, b, cosine));
   const sound = soundSignal(a, b);
   const compound = a.length >= 2 && b.length >= 2 &&

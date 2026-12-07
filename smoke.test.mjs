@@ -190,6 +190,24 @@ test('强关联、同类、弱关联和无关词落入对应分档', async () =>
   assert(strong.score < 99.9, '不同词的强关联仍应保留分数区分');
 });
 
+test('亲缘近义和成员关系高于泛泛的人际关系', async () => {
+  const cases = [
+    ['亲属', '家人', 95, 100],
+    ['亲人', '家人', 95, 100],
+    ['父亲', '家人', 85, 95],
+    ['侄子', '家人', 85, 95],
+    ['亲属', '家庭', 85, 95],
+    ['亲属', '朋友', 50, 85],
+    ['家人', '朋友', 50, 85],
+    ['同学', '家人', 50, 85]
+  ];
+  for (const [answer, clue, minimum, maximum] of cases) {
+    const { score } = await post('lab/score', { answer, clue });
+    assert(score >= minimum && score < maximum,
+      `${answer}/${clue} 得 ${score}，期望 ${minimum}–${maximum}`);
+  }
+});
+
 after(async () => {
   await new Promise(resolve => server.close(resolve));
   fs.rmSync(temporary, { recursive: true, force: true });

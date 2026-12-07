@@ -4,11 +4,12 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { cosineSimilarity, displayScore, warmup } from './similarity.mjs';
+import { warmup } from './similarity.mjs';
+import { relatedCandidates, scoreWords } from './scoring.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataPath = process.env.DATA_FILE || path.join(root, 'data', 'rooms.json');
-const bankPath = path.join(root, 'wordbank.json');
+const bankPath = path.join(root, 'answerbank.json');
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '0.0.0.0';
 const HINT_MS = 15 * 60_000;
@@ -23,26 +24,10 @@ let bank;
 
 function loadBank() {
   const parsed = JSON.parse(fs.readFileSync(bankPath, 'utf8'));
-  if (!Array.isArray(parsed.groups) || parsed.groups.length < 8) {
-    throw new Error('wordbank.json 至少需要 8 个词组');
-  }
-  const allWords = new Set();
-  for (const group of parsed.groups) {
-    if (typeof group.name !== 'string' || !Array.isArray(group.words) ||
-        group.words.length < 5 || !Array.isArray(group.hints)) {
-      throw new Error('wordbank.json 的词组格式无效');
-    }
-    if (group.associations) {
-      if (Object.keys(group.associations).length !== group.words.length ||
-          group.words.some(word => !Array.isArray(group.associations[word]) ||
-            group.associations[word].length < 3)) {
-        throw new Error('词库的答案关联词不完整：' + group.name);
-      }
-    }
-    for (const word of group.words) {
-      if (allWords.has(word)) throw new Error('词库里有重复的答案：' + word);
-      allWords.add(word);
-    }
+  if (!Array.isArray(parsed.words) || parsed.words.length < 5000 ||
+      new Set(parsed.words).size !== parsed.words.length ||
+      parsed.words.some(word => !validWord(word))) {
+    throw new Error('answerbank.json 需要至少 5000 个不重复的中文名词');
   }
   return parsed;
 }
@@ -72,21 +57,23 @@ function validWord(word) {
 }
 
 async function similarity(secret, hint) {
-  return displayScore(await cosineSimilarity(secret, hint));
+  return (await scoreWords(secret, hint)).score;
 }
 
 async function closestWord(secret, shown) {
-  const own = bank.groups.find(group => group.words.includes(secret));
-  const candidates = [...new Set([
-    own.name, ...own.hints, ...(own.associations?.[secret] || []),
-    ...own.words.filter(word => word !== secret)
-  ])].filter(word => !shown.has(word));
+  const pool = new Set(bank.words);
+  const candidates = relatedCandidates(secret).filter(word => pool.has(word) &&
+    !shown.has(word));
+  if (candidates.length < 12) {
+    candidates.push(...shuffle(bank.words).filter(word => word !== secret &&
+      !shown.has(word)).slice(0, 20));
+  }
   const scored = [];
-  for (const word of candidates) {
+  for (const word of new Set(candidates)) {
     scored.push({ word, score: await similarity(secret, word) });
   }
   scored.sort((a, b) => b.score - a.score);
-  return scored[0] || { word: own.name, score: await similarity(secret, own.name) };
+  return scored[0];
 }
 
 function saveRooms() {
@@ -134,7 +121,7 @@ function view(room, player) {
     envelopesTaken: room.players.map(item => item.envelope).filter(item => item !== null),
     yourWords: player.envelope === null ? [] : room.envelopes[player.envelope],
     usedWords: player.usedWords,
-    wordPoolSize: bank.groups.reduce((sum, group) => sum + group.words.length, 0),
+    wordPoolSize: bank.words.length,
     turn: turn ? {
       setterId: turn.setterId,
       stage: turn.stage,
@@ -198,18 +185,14 @@ function publish(room) {
 }
 
 function createEnvelopeSet(count) {
-  const groups = shuffle(bank.groups);
-  const available = new Map(groups.map(group => [group.name, shuffle(group.words)]));
-  const envelopes = Array.from({ length: count }, () => []);
-  for (let i = 0; i < count; i++) {
-    for (let j = 0; j < 5; j++) {
-      const group = groups[(i + j) % groups.length];
-      const next = available.get(group.name).pop();
-      if (!next) throw new Error('词库不足以生成互不重复的信封');
-      envelopes[i].push(next);
-    }
-  }
-  return envelopes.map(words => shuffle(words));
+  const tiers = [
+    shuffle(bank.words.slice(0, 2000)),
+    shuffle(bank.words.slice(2000, 5000)),
+    shuffle(bank.words.slice(5000))
+  ];
+  return Array.from({ length: count }, () => shuffle([
+    tiers[0].pop(), tiers[0].pop(), tiers[1].pop(), tiers[1].pop(), tiers[2].pop()
+  ]));
 }
 
 function startTurn(room) {
@@ -524,9 +507,11 @@ export function createGameServer() {
         return;
       }
       if (request.method === 'GET' && url.pathname === '/api/lab/words') {
-        json(response, 200, { groups: bank.groups.map(group => ({
-          name: group.name, words: group.words
-        })) });
+        json(response, 200, { total: bank.words.length, words: [
+          ...shuffle(bank.words.slice(0, 2000)).slice(0, 20),
+          ...shuffle(bank.words.slice(2000, 5000)).slice(0, 20),
+          ...shuffle(bank.words.slice(5000)).slice(0, 20)
+        ] });
         return;
       }
       if (request.method === 'POST' && url.pathname === '/api/lab/score') {
@@ -536,7 +521,7 @@ export function createGameServer() {
         if (!validWord(answer) || !validWord(clue)) {
           throw new Error('答案和提示词都需要是 1–8 个汉字');
         }
-        json(response, 200, { answer, clue, score: await similarity(answer, clue) });
+        json(response, 200, { answer, clue, ...await scoreWords(answer, clue) });
         return;
       }
       if (request.method === 'POST' && url.pathname === '/api/create') {

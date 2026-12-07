@@ -240,18 +240,22 @@ em { font-style: normal; font-size: .7rem; font-weight: 500; color: #88d5ce; mar
 .lab-form label { display: grid; gap: 8px; font-weight: 600; }
 .lab-form button { width: 100%; }
 .lab-latest { margin: 24px 0; min-height: 92px; display: grid; place-items: center; border: 1px dashed #466a77; border-radius: 13px; color: #9bb2c0; }
+.lab-result { width: 100%; }
+.lab-signals { display: flex; flex-wrap: wrap; gap: 7px; padding: 0 15px 14px; }
+.lab-signals span { padding: 4px 8px; border-radius: 7px; background: #24485a; color: #c6e1df; font-size: .82rem; }
 .lab-latest p { margin: 0; }
 .lab-score { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px; }
 .lab-score strong { color: #99ebdf; font-size: clamp(1.9rem, 4vw, 2.8rem); font-variant-numeric: tabular-nums; }
 .lab-history { list-style: none; margin: 0; padding: 0; max-height: 340px; overflow: auto; }
 .lab-history li { display: flex; justify-content: space-between; gap: 10px; padding: 11px 4px; border-bottom: 1px solid #29445a; }
 .lab-history b { color: #91e3d9; font-variant-numeric: tabular-nums; }
+.lab-list-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .lab-list-head p { margin: 0 0 18px; }
+.lab-list-head button { min-width: 90px; }
 .lab-groups { display: grid; gap: 20px; max-height: 690px; overflow: auto; }
-.lab-group h3 { margin: 0 0 9px; color: #bed3dc; }
-.lab-group > div { display: flex; flex-wrap: wrap; gap: 8px; }
-.lab-group button { border: 1px solid #496b78; border-radius: 999px; padding: 7px 12px; background: #183447; color: #e3f4f3; }
-.lab-group button:hover, .lab-group button.selected { border-color: #8de5d9; background: #285759; }
+.lab-sample { display: flex; flex-wrap: wrap; gap: 8px; }
+.lab-sample button { border: 1px solid #496b78; border-radius: 999px; padding: 7px 12px; background: #183447; color: #e3f4f3; }
+.lab-sample button:hover, .lab-sample button.selected { border-color: #8de5d9; background: #285759; }
 .lab-foot { margin: 28px 0; font-size: .9rem; }
 
 @media (max-width: 950px) {

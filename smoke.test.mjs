@@ -140,13 +140,30 @@ test('单人试词展示候选答案，并为自由词条计算与游戏相同�
   const wordsResponse = await fetch(base + '/api/lab/words');
   const words = await wordsResponse.json();
   assert.equal(wordsResponse.status, 200);
-  assert.equal(words.groups.reduce((sum, group) => sum + group.words.length, 0), 72);
+  assert(words.total >= 7500);
+  assert.equal(words.words.length, 60);
+  assert.equal(new Set(words.words).size, 60);
   const matched = await post('lab/score', { answer: '量子纠缠', clue: '粒子物理' });
   assert(Number.isFinite(matched.score));
   assert(matched.score >= 0 && matched.score <= 100);
   const again = await post('lab/score', { answer: '量子纠缠', clue: '粒子物理' });
   assert.equal(matched.score, again.score);
   assert.equal((await post('lab/score', { answer: '苹果', clue: '苹果' })).score, 100);
+  const cases = [
+    ['苹果', '水果', 'hierarchy', 80],
+    ['番茄', '西红柿', 'synonym', 90],
+    ['高兴', '悲伤', 'opposite', 80],
+    ['医生', '医院', 'scene', 75],
+    ['老师', '学校', 'scene', 70],
+    ['汽车', '轮胎', 'scene', 75]
+  ];
+  for (const [answer, clue, signal, minimum] of cases) {
+    const result = await post('lab/score', { answer, clue });
+    assert(result.score >= minimum, `${answer}/${clue}: ${result.score}`);
+    assert(result.signals[signal] > 0, `${answer}/${clue} 缺少 ${signal}`);
+  }
+  const unrelated = await post('lab/score', { answer: '苹果', clue: '汽车' });
+  assert(unrelated.score < 45);
   await post('lab/score', { answer: 'abc', clue: '苹果' }, 400);
 });
 

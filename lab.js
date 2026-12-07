@@ -15,7 +15,10 @@ function escapeHtml(value) {
 
 function showResult(result) {
   results.unshift(result);
-  latest.innerHTML = `<div class="lab-score"><span>${escapeHtml(result.answer)} ↔ ${escapeHtml(result.clue)}</span><strong>${result.score.toFixed(1)}%</strong></div>`;
+  const labels = { semantic: '语义', scene: '场景', sound: '读音', opposite: '反义', hierarchy: '上下位', synonym: '同义', compound: '词形', identical: '同词' };
+  const signals = Object.entries(result.signals).filter(([, value]) => value > 0)
+    .sort((a, b) => b[1] - a[1]);
+  latest.innerHTML = `<div class="lab-result"><div class="lab-score"><span>${escapeHtml(result.answer)} ↔ ${escapeHtml(result.clue)}</span><strong>${result.score.toFixed(1)}%</strong></div><div class="lab-signals">${signals.map(([key, value]) => `<span>${labels[key]} ${value.toFixed(1)}</span>`).join('')}</div></div>`;
   historyList.innerHTML = results.map(item =>
     `<li><span>${escapeHtml(item.answer)} · ${escapeHtml(item.clue)}</span><b>${item.score.toFixed(1)}%</b></li>`).join('');
 }
@@ -25,10 +28,9 @@ async function loadWords() {
     const response = await fetch('/api/lab/words');
     if (!response.ok) throw new Error('词汇载入失败');
     const data = await response.json();
-    total.textContent = data.groups.reduce((sum, group) => sum + group.words.length, 0);
-    groups.innerHTML = data.groups.map(group =>
-      `<section class="lab-group"><h3>${escapeHtml(group.name)}</h3><div>${group.words.map(word =>
-        `<button type="button" data-word="${escapeHtml(word)}">${escapeHtml(word)}</button>`).join('')}</div></section>`).join('');
+    total.textContent = data.total.toLocaleString('zh-CN');
+    groups.innerHTML = `<div class="lab-sample">${data.words.map(word =>
+      `<button type="button" data-word="${escapeHtml(word)}">${escapeHtml(word)}</button>`).join('')}</div>`;
   } catch (error) {
     groups.textContent = error.message;
   }
@@ -73,3 +75,4 @@ form.addEventListener('submit', async event => {
 });
 
 loadWords();
+document.querySelector('#lab-refresh').addEventListener('click', loadWords);

@@ -4,3 +4,6 @@ data/
 .env
 .env.*
 *.log
+.venv/
+.wn_data/
+.source-data/

@@ -128,6 +128,7 @@ function renderEntry() {
           <label>房间号 <small>创建房间可留空</small><input name="code" inputmode="numeric" maxlength="6" placeholder="六位数字" value="${escapeHtml(hintedCode)}"></label>
           <div class="entry-buttons"><button type="submit" name="mode" value="join" class="primary">加入房间</button><button type="submit" name="mode" value="create" class="secondary">创建房间</button></div>
         </form>
+        <a class="solo-link" href="/lab">单人试词：查看候选词与相似度 →</a>
         <button class="rule-link" data-action="rules">查看玩法与计分</button>
         <p class="entry-foot">同一局可容纳 2–8 人。房主启动后，每人挑一个信封。</p>
       </section>

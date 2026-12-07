@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1524">
+  <title>单人试词 · 藏词大作战</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/lab.js" defer></script>
+</head>
+<body>
+  <main class="lab-layout">
+    <header class="lab-header"><a href="/">← 返回游戏首页</a><span>藏词大作战 · 单人试词</span></header>
+    <section class="lab-hero">
+      <span class="eyebrow">无需建房 · 即时判分</span>
+      <h1>试试两个词，<br><span>看看有多接近。</span></h1>
+      <p>点击下方候选词作为答案，再输入任意中文提示词。也可以自己输入答案。这里使用的判分模型与正式游戏完全相同。</p>
+    </section>
+    <div class="lab-grid">
+      <section class="lab-card">
+        <h2>相似度测试</h2>
+        <form id="lab-form" class="lab-form">
+          <label>隐藏词 / 答案<input id="lab-answer" name="answer" maxlength="8" autocomplete="off" value="苹果" required></label>
+          <label>你的提示词<input id="lab-clue" name="clue" maxlength="8" autocomplete="off" placeholder="例如：水果、果园、手机" required autofocus></label>
+          <button class="primary">计算相似度</button>
+        </form>
+        <p id="lab-error" class="error" role="alert" hidden></p>
+        <div id="lab-latest" class="lab-latest" aria-live="polite"><p>选一个候选词，再提交提示词。</p></div>
+        <h3>本次试词记录</h3>
+        <ol id="lab-history" class="lab-history"></ol>
+      </section>
+      <section class="lab-card">
+        <div class="lab-list-head"><div><h2>游戏候选词</h2><p>共 <span id="lab-total">—</span> 个；点击即可填入答案框。</p></div></div>
+        <div id="lab-words" class="lab-groups"><p>正在载入词汇…</p></div>
+      </section>
+    </div>
+    <p class="lab-foot">百分比是本项目对本地中文语义模型结果的固定映射；节目原版算法未公开。同一对词每次得分相同。</p>
+  </main>
+</body>
+</html>

@@ -133,6 +133,23 @@ test('连续三阶段无人猜中时，出题人累计获得六分', async () =>
   assert.equal(afterThree.history.length, 3);
 });
 
+test('单人试词展示候选答案，并为自由词条计算与游戏相同的分数', async () => {
+  const page = await fetch(base + '/lab');
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /单人试词/);
+  const wordsResponse = await fetch(base + '/api/lab/words');
+  const words = await wordsResponse.json();
+  assert.equal(wordsResponse.status, 200);
+  assert.equal(words.groups.reduce((sum, group) => sum + group.words.length, 0), 72);
+  const matched = await post('lab/score', { answer: '量子纠缠', clue: '粒子物理' });
+  assert(Number.isFinite(matched.score));
+  assert(matched.score >= 0 && matched.score <= 100);
+  const again = await post('lab/score', { answer: '量子纠缠', clue: '粒子物理' });
+  assert.equal(matched.score, again.score);
+  assert.equal((await post('lab/score', { answer: '苹果', clue: '苹果' })).score, 100);
+  await post('lab/score', { answer: 'abc', clue: '苹果' }, 400);
+});
+
 after(async () => {
   await new Promise(resolve => server.close(resolve));
   fs.rmSync(temporary, { recursive: true, force: true });

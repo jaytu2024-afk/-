@@ -507,12 +507,36 @@ export function createGameServer() {
         sendFile(response, 'index.html', 'text/html; charset=utf-8');
         return;
       }
+      if (request.method === 'GET' && url.pathname === '/lab') {
+        sendFile(response, 'lab.html', 'text/html; charset=utf-8');
+        return;
+      }
+      if (request.method === 'GET' && url.pathname === '/lab.js') {
+        sendFile(response, 'lab.js', 'text/javascript; charset=utf-8');
+        return;
+      }
       if (request.method === 'GET' && url.pathname === '/app.js') {
         sendFile(response, 'app.js', 'text/javascript; charset=utf-8');
         return;
       }
       if (request.method === 'GET' && url.pathname === '/style.css') {
         sendFile(response, 'style.css', 'text/css; charset=utf-8');
+        return;
+      }
+      if (request.method === 'GET' && url.pathname === '/api/lab/words') {
+        json(response, 200, { groups: bank.groups.map(group => ({
+          name: group.name, words: group.words
+        })) });
+        return;
+      }
+      if (request.method === 'POST' && url.pathname === '/api/lab/score') {
+        const body = await readBody(request);
+        const answer = normalizeWord(body.answer);
+        const clue = normalizeWord(body.clue);
+        if (!validWord(answer) || !validWord(clue)) {
+          throw new Error('答案和提示词都需要是 1–8 个汉字');
+        }
+        json(response, 200, { answer, clue, score: await similarity(answer, clue) });
         return;
       }
       if (request.method === 'POST' && url.pathname === '/api/create') {

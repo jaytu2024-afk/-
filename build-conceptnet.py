@@ -19,9 +19,11 @@ relations = {
     'IsA': 'hierarchy', 'InstanceOf': 'hierarchy',
     'AtLocation': 'location', 'LocatedNear': 'location',
     'PartOf': 'part', 'HasA': 'part', 'MadeOf': 'part',
-    'RelatedTo': 'related', 'UsedFor': 'related',
-    'CapableOf': 'related', 'HasProperty': 'related',
-    'ReceivesAction': 'related', 'CreatedBy': 'related'
+    'RelatedTo': 'related', 'UsedFor': 'purpose',
+    'CapableOf': 'capable', 'HasProperty': 'property',
+    'ReceivesAction': 'receives', 'CreatedBy': 'created',
+    'Causes': 'causes', 'Desires': 'desires',
+    'HasSubevent': 'subevent', 'HasPrerequisite': 'prerequisite'
 }
 
 def word(uri):

@@ -6,10 +6,18 @@ import { cosineSimilarity } from './similarity.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const lexicon = JSON.parse(fs.readFileSync(path.join(root, 'lexicon.json'), 'utf8'));
+const verbs = new Set(lexicon.verbs || []);
 const conceptNet = JSON.parse(fs.readFileSync(path.join(root, 'conceptnet-zh.json'), 'utf8')).relations;
 const ancestorCache = new Map();
 const resultCache = new Map();
+const variantCache = new Map();
 const conceptWords = new Map();
+const hierarchyChildCounts = new Map();
+for (const relation of Object.values(conceptNet)) {
+  for (const parent of relation.hierarchy || []) {
+    hierarchyChildCounts.set(parent, (hierarchyChildCounts.get(parent) || 0) + 1);
+  }
+}
 for (const [word, concepts] of Object.entries(lexicon.words)) {
   if ([...word].length > 5) continue;
   for (const concept of concepts) {
@@ -22,6 +30,40 @@ const round = value => Math.round(value * 10) / 10;
 const clamp = value => Math.max(0, Math.min(99.9, value));
 const concepts = word => lexicon.words[word] || [];
 const edges = concept => lexicon.relations[concept] || {};
+
+function variants(word) {
+  if (variantCache.has(word)) return variantCache.get(word);
+  const found = new Map([[word, 0]]);
+  for (const concept of concepts(word)) {
+    for (const alias of conceptWords.get(concept) || []) {
+      if ([...alias].length >= 2) found.set(alias, 0);
+    }
+    for (const parent of edges(concept).hypernym || []) {
+      const names = conceptWords.get(parent) || [];
+      if (names.length > 20) continue;
+      for (const name of names) if (!found.has(name)) found.set(name, 1);
+    }
+  }
+  variantCache.set(word, found);
+  return found;
+}
+
+function strongBridge(a, b, cosine) {
+  if (cosine < 0.52 || (!verbs.has(a) && !verbs.has(b))) return 0;
+  const left = variants(a);
+  const right = variants(b);
+  for (const [source, sourceCost] of left) {
+    for (const [target, targetCost] of right) {
+      if (sourceCost + targetCost > 1) continue;
+      const sourceEdges = conceptNet[source] || {};
+      const targetEdges = conceptNet[target] || {};
+      if (['purpose', 'causes', 'capable'].some(kind =>
+        (sourceEdges[kind] || []).includes(target) ||
+        (targetEdges[kind] || []).includes(source))) return 96;
+    }
+  }
+  return 0;
+}
 
 function ancestors(word) {
   if (ancestorCache.has(word)) return ancestorCache.get(word);
@@ -52,7 +94,7 @@ function lexicalSignals(a, b) {
   for (const concept of left) {
     const relation = edges(concept);
     if ((relation.similar || []).some(id => right.has(id))) synonym = Math.max(synonym, 90);
-    if ((relation.antonym || []).some(id => right.has(id))) opposite = 83;
+    if ((relation.antonym || []).some(id => right.has(id))) opposite = 96;
     if ((relation.part || []).some(id => right.has(id))) scene = Math.max(scene, 84);
     if ((relation.scene || []).some(id => right.has(id))) scene = Math.max(scene, 77);
   }
@@ -75,7 +117,7 @@ function lexicalSignals(a, b) {
   for (const [concept, leftDepth] of leftParents) {
     const rightDepth = rightParents.get(concept);
     if (leftDepth > 0 && rightDepth > 0 && leftDepth <= 3 && rightDepth <= 3) {
-      hierarchy = Math.max(hierarchy, 74 - (leftDepth + rightDepth - 2) * 5);
+      hierarchy = Math.max(hierarchy, 92 - (leftDepth + rightDepth - 2) * 10);
     }
   }
   const directA = conceptNet[a] || {};
@@ -83,11 +125,26 @@ function lexicalSignals(a, b) {
   const connected = kind => (directA[kind] || []).includes(b) ||
     (directB[kind] || []).includes(a);
   if (connected('synonym')) synonym = Math.max(synonym, 96);
-  if (connected('opposite')) opposite = Math.max(opposite, 85);
-  if (connected('hierarchy')) hierarchy = Math.max(hierarchy, 88);
-  if (connected('location')) scene = Math.max(scene, 86);
-  if (connected('part')) scene = Math.max(scene, 84);
+  if (connected('opposite')) opposite = Math.max(opposite, 96);
+  if (connected('hierarchy')) hierarchy = Math.max(hierarchy, 90);
+  if (connected('location')) scene = Math.max(scene, 89);
+  if (connected('part')) scene = Math.max(scene, 88);
   if (connected('related')) scene = Math.max(scene, 75);
+  const strongKinds = ['purpose', 'causes', 'capable'];
+  if (strongKinds.some(connected)) {
+    scene = Math.max(scene, verbs.has(a) || verbs.has(b) ? 97 : 82);
+  }
+  if (connected('desires') || connected('subevent') ||
+      connected('prerequisite')) scene = Math.max(scene, 90);
+  const commonParents = (directA.hierarchy || []).filter(parent =>
+    (directB.hierarchy || []).includes(parent));
+  for (const parent of commonParents) {
+    const sameHead = a.endsWith(parent) && b.endsWith(parent) &&
+      [...a].length > [...parent].length && [...b].length > [...parent].length;
+    const childCount = hierarchyChildCounts.get(parent) || 0;
+    hierarchy = Math.max(hierarchy, sameHead ? 93 :
+      childCount <= 25 ? 91 : childCount <= 150 ? 85 : 78);
+  }
   return { synonym, opposite, hierarchy, scene };
 }
 
@@ -98,7 +155,7 @@ function soundSignal(a, b) {
   if (left.every((value, index) => value === right[index])) {
     const tonesA = pinyin(a, { toneType: 'num', type: 'array' });
     const tonesB = pinyin(b, { toneType: 'num', type: 'array' });
-    return tonesA.every((value, index) => value === tonesB[index]) ? 91 : 82;
+    return tonesA.every((value, index) => value === tonesB[index]) ? 96 : 90;
   }
   const matching = left.filter((value, index) => value === right[index]).length;
   return matching >= 2 ? Math.min(64, 26 + matching * 10) : 0;
@@ -109,8 +166,9 @@ export async function scoreWords(a, b) {
   const key = [a, b].sort().join('\0');
   if (resultCache.has(key)) return resultCache.get(key);
   const cosine = await cosineSimilarity(a, b);
-  const semantic = clamp((cosine - 0.39) / 0.44 * 82);
+  const semantic = clamp(96 * Math.pow(Math.max(0, (cosine - 0.42) / 0.38), 0.65));
   const lexical = lexicalSignals(a, b);
+  lexical.scene = Math.max(lexical.scene, strongBridge(a, b, cosine));
   const sound = soundSignal(a, b);
   const compound = a.length >= 2 && b.length >= 2 &&
     (a.includes(b) || b.includes(a)) ? 95 : 0;
@@ -124,7 +182,10 @@ export async function scoreWords(a, b) {
     compound
   };
   const ranked = Object.values(signals).sort((x, y) => y - x);
-  const score = round(clamp(ranked[0] + ranked[1] * 0.08));
+  const ceiling = ranked[0] >= 95 ? 99.9 : ranked[0] >= 85 ? 94.9 :
+    ranked[0] >= 50 ? 84.9 : 49.9;
+  const supportWeight = ranked[0] >= 95 ? 0.02 : ranked[0] >= 85 ? 0.03 : 0.05;
+  const score = round(Math.min(ceiling, ranked[0] + ranked[1] * supportWeight));
   const result = { score, signals };
   if (resultCache.size >= 20000) resultCache.delete(resultCache.keys().next().value);
   resultCache.set(key, result);

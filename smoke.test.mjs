@@ -167,6 +167,29 @@ test('单人试词展示候选答案，并为自由词条计算与游戏相同�
   await post('lab/score', { answer: 'abc', clue: '苹果' }, 400);
 });
 
+test('强关联、同类、弱关联和无关词落入对应分档', async () => {
+  const cases = [
+    ['情侣', '分手', 95, 100],
+    ['情侣', '约会', 95, 100],
+    ['情侣', '夫妻', 85, 95],
+    ['龙须面', '阳春面', 85, 95],
+    ['匕首', '凶杀', 95, 100],
+    ['污染', '净化', 95, 100],
+    ['面包', '面条', 50, 85],
+    ['猫', '狗', 85, 95],
+    ['苹果', '刀子', 50, 85],
+    ['苹果', '汽车', 0, 50],
+    ['匕首', '苹果', 0, 50]
+  ];
+  for (const [answer, clue, minimum, maximum] of cases) {
+    const { score } = await post('lab/score', { answer, clue });
+    assert(score >= minimum && score < maximum,
+      `${answer}/${clue} 得 ${score}，期望 ${minimum}–${maximum}`);
+  }
+  const strong = await post('lab/score', { answer: '情侣', clue: '分手' });
+  assert(strong.score < 99.9, '不同词的强关联仍应保留分数区分');
+});
+
 after(async () => {
   await new Promise(resolve => server.close(resolve));
   fs.rmSync(temporary, { recursive: true, force: true });

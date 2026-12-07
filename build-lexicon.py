@@ -20,15 +20,25 @@ if not lexicon_id:
 valid = re.compile(r'[\u3400-\u9fff]{1,8}\Z')
 
 words = defaultdict(set)
+verbs = set()
 for row in connection.execute('''
-    SELECT f.form AS word, s.rowid AS synset_id, s.ili_rowid AS ili
+    SELECT f.form AS word, e.pos AS pos, s.rowid AS synset_id,
+           s.ili_rowid AS ili
     FROM forms f
+    JOIN entries e ON e.rowid = f.entry_rowid
     JOIN senses se ON se.entry_rowid = f.entry_rowid
     JOIN synsets s ON s.rowid = se.synset_rowid
     WHERE f.lexicon_rowid = ? AND se.lexicon_rowid = ?
 ''', (lexicon_id[0], lexicon_id[0])):
     if valid.fullmatch(row['word']):
         words[row['word']].add(row['ili'] or -row['synset_id'])
+        if row['pos'] == 'v':
+            verbs.add(row['word'])
+
+for line in (root / '.source-data' / 'jieba-dict.txt').open(encoding='utf-8'):
+    parts = line.split()
+    if len(parts) >= 3 and parts[2].startswith('v') and valid.fullmatch(parts[0]):
+        verbs.add(parts[0])
 
 relations = defaultdict(lambda: defaultdict(set))
 for row in connection.execute('''
@@ -75,6 +85,7 @@ for row in connection.execute('''
 data = {
     'source': 'Chinese Open Wordnet 1.1 + OMW English 2.0',
     'words': {word: sorted(ids) for word, ids in sorted(words.items())},
+    'verbs': sorted(verbs),
     'relations': {
         str(concept): {kind: sorted(targets) for kind, targets in kinds.items()}
         for concept, kinds in relations.items()

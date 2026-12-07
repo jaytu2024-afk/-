@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'cangci-test-'));
+process.env.DATA_FILE = path.join(temporary, 'rooms.json');
+const { createGameServer } = await import('./server.js');
+const server = createGameServer();
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const base = 'http://127.0.0.1:' + server.address().port;
+
+async function post(endpoint, body, expected = 200) {
+  const response = await fetch(base + '/api/' + endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const result = await response.json();
+  assert.equal(response.status, expected, JSON.stringify(result));
+  return result;
+}
+
+async function state(session) {
+  const response = await fetch(base + '/api/state?code=' + session.code +
+    '&token=' + session.token);
+  assert.equal(response.status, 200);
+  return response.json();
+}
+
+async function act(session, action, fields = {}, expected = 200) {
+  return post('action', { ...session, action, ...fields }, expected);
+}
+
+test('自由中文提示、隐藏信息、双答案消费与两轮结算', async () => {
+  const host = await post('create', { name: '甲' });
+  const guest = await post('join', { code: host.code, name: '乙' });
+  await act(host, 'start');
+  await act(host, 'chooseEnvelope', { index: 0 });
+  await act(guest, 'chooseEnvelope', { index: 1 });
+
+  let usedExtra = false;
+  for (let turn = 0; turn < 4; turn++) {
+    const hostView = await state(host);
+    const guestView = await state(guest);
+    const setterSession = hostView.turn.setterId === hostView.you ? host : guest;
+    const guesserSession = setterSession === host ? guest : host;
+    const setterView = setterSession === host ? hostView : guestView;
+    const word = setterView.yourWords.find(item => !setterView.usedWords.includes(item));
+    assert.equal((await state(guesserSession)).turn.secret, null);
+    await act(setterSession, 'chooseWord', { word });
+    assert.equal((await state(guesserSession)).turn.secret, null);
+
+    await act(setterSession, 'hint', { word: '量子纠缠' });
+    let current = await state(setterSession);
+    assert(current.turn.hints.length >= 1);
+    assert(Number.isFinite(current.turn.hints[0].score));
+    if (current.phase === 'hint') {
+      await act(setterSession, 'finishHints');
+    }
+
+    const answers = !usedExtra ? ['另外一个词', word] : [word];
+    if (!usedExtra) usedExtra = true;
+    await act(guesserSession, 'guesses', { answers });
+    const result = await state(guesserSession);
+    assert.equal(result.phase, 'result');
+    assert.equal(result.turn.result.secret, word);
+    assert.equal(result.turn.result.correct.length, 1);
+    if (answers.length === 2) {
+      const guesser = result.players.find(item => item.id === result.you);
+      assert.equal(guesser.pieces, 0);
+    }
+    await act(host, 'continue');
+  }
+
+  const final = await state(host);
+  assert.equal(final.phase, 'finished');
+  assert.deepEqual(final.players.map(item => item.score), [3, 3]);
+  assert.equal(final.history.length, 4);
+  const page = await fetch(base);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /藏词大作战/);
+});
+
+test('八人信封的答案互不重复', async () => {
+  const sessions = [await post('create', { name: '房主' })];
+  for (let i = 1; i < 8; i++) {
+    sessions.push(await post('join', { code: sessions[0].code, name: '玩家' + i }));
+  }
+  await act(sessions[0], 'start');
+  for (let i = 0; i < 8; i++) {
+    await act(sessions[i], 'chooseEnvelope', { index: i });
+  }
+  const words = [];
+  for (const session of sessions) {
+    words.push(...(await state(session)).yourWords);
+  }
+  assert.equal(words.length, 40);
+  assert.equal(new Set(words).size, 40);
+});
+
+test('连续三阶段无人猜中时，出题人累计获得六分', async () => {
+  const host = await post('create', { name: '丙' });
+  const guest = await post('join', { code: host.code, name: '丁' });
+  await act(host, 'start');
+  await act(host, 'chooseEnvelope', { index: 0 });
+  await act(guest, 'chooseEnvelope', { index: 1 });
+  const first = await state(host);
+  const setter = first.turn.setterId === first.you ? host : guest;
+  const guesser = setter === host ? guest : host;
+  const setterView = await state(setter);
+  const word = setterView.yourWords[0];
+  await act(setter, 'chooseWord', { word });
+
+  for (let stage = 1; stage <= 3; stage++) {
+    await act(setter, 'finishHints');
+    const guessView = await state(guesser);
+    assert.equal(guessView.phase, 'guess');
+    assert.equal(guessView.turn.stage, stage);
+    assert.equal(guessView.turn.secret, null);
+    await act(guesser, 'guesses', { answers: ['绝对不会猜中'] });
+    const result = await state(setter);
+    assert.equal(result.phase, 'result');
+    assert.equal(result.turn.result.setterPoints, stage);
+    assert.equal(result.turn.result.ended, stage === 3);
+    assert.equal(result.players.find(player => player.id === result.you).score,
+      stage * (stage + 1) / 2);
+    await act(host, 'continue');
+  }
+  const afterThree = await state(host);
+  assert.equal(afterThree.phase, 'select');
+  assert.equal(afterThree.history.length, 3);
+});
+
+after(async () => {
+  await new Promise(resolve => server.close(resolve));
+  fs.rmSync(temporary, { recursive: true, force: true });
+});

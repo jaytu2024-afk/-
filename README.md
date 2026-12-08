@@ -4,7 +4,7 @@
 
 ## 启动
 
-安装 Node.js 20 或更新版本。复制示例配置，再用文本编辑器填写你自己的模型接口：
+安装 Node.js 20 或更新版本，并在**项目目录**打开 PowerShell。先复制配置模板，填写实际可用的接口和模型，再启动网站：
 
 ```powershell
 Copy-Item llm.config.example.json llm.config.local.json
@@ -12,9 +12,9 @@ notepad llm.config.local.json
 npm start
 ```
 
-配置字段：`apiUrl` 是**完整的 Chat Completions 请求地址**，`model` 是服务端要求的模型 ID，`apiKey` 是该服务的密钥（本机免密服务留空），`timeoutMs` 是请求超时毫秒数。项目采用 [OpenAI 兼容的 Chat Completions 协议](https://developers.openai.com/api/reference/resources/chat)；任何提供这一协议并能按提示返回 JSON 的模型服务都可尝试接入。仅提供其他私有协议的服务需要先启用其兼容接口或使用网关，不能只改模型名称。
+模板中的 OpenAI 地址只是**示例**，复制后不会自动获得 API 使用权。`apiUrl` 要填**完整的 Chat Completions 请求地址**，`model` 要填该服务实际提供的模型 ID，`apiKey` 填该服务的密钥（本机免密服务留空），`timeoutMs` 是请求超时毫秒数。项目采用 [OpenAI 兼容的 Chat Completions 协议](https://developers.openai.com/api/reference/resources/chat)；提供该协议、且能按提示返回 JSON 的模型服务可接入。只有私有协议的服务需要先启用兼容接口或使用网关，不能只改模型名称。
 
-`llm.config.local.json` 已被 Git 忽略，**不要把真实密钥写进示例文件或前端代码**。也可不创建本地配置文件，改用服务器环境变量 `LLM_API_URL`、`LLM_MODEL`、`LLM_API_KEY`、`LLM_TIMEOUT_MS`；环境变量优先于本地文件。修改配置或 SKILL 后，后续词对会用新配置，已展示在房间里的历史分数不追溯更改。
+`llm.config.local.json` 是服务器本地文件，已被 Git 忽略，**不要把真实密钥写进 `llm.config.example.json`、前端代码或任何已追踪文件，也不要用 `git add -f` 强制添加本地配置**。也可不创建本地配置文件，改用服务器环境变量 `LLM_API_URL`、`LLM_MODEL`、`LLM_API_KEY`、`LLM_TIMEOUT_MS`；环境变量优先于本地文件。修改配置或 SKILL 后，后续词对会用新配置，已展示在房间里的历史分数不追溯更改。
 
 ### 接口示例
 
@@ -26,9 +26,11 @@ npm start
 
 使用 Ollama 或 LM Studio 前，先自行启动其服务并加载模型。远端接口若填写 API Key，必须使用 HTTPS；本机回环地址允许 HTTP。模型的中文能力、输出格式遵循程度、速度和费用各不相同，换模型后请在单人试词页先测几组词。
 
-本机访问 `http://localhost:3000`，单人试词访问 `http://localhost:3000/lab`。试词页每次随机展示 60 个候选答案，也可自行输入词条。保持服务器终端运行。
+**ChatGPT Plus 与普通 API 调用分开计费。**使用 OpenAI 地址时，需有可用的 OpenAI API 账户、密钥和额度；Plus 订阅本身不包含本项目的 API 调用费用，见 [OpenAI 的计费说明](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform)。[ChatGPT 登录共享能力](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt)也不提供访问当前对话内容的权限，因此本项目不能把当前对话当成模型接口。使用真正运行在本机的兼容模型服务，可以不填写云端 API Key。
 
-同一局域网的玩家访问 `http://主机的局域网IPv4地址:3000`。跨互联网直连仍需公网 IPv4、路由器 TCP 3000 端口转发和防火墙放行。可用 `PORT` 环境变量更换端口。游戏网页由本机提供；**隐藏词和提示词会发送到你配置的模型接口**。远端服务可能收费，本机服务通常不按 API 调用计费。
+本机访问 `http://localhost:3000`，单人试词访问 `http://localhost:3000/lab`。启动后先用“作文／写作”等词对测试：页面应返回分数和简明依据。若只看到页面而判分报 503，请检查接口地址、模型名、模型服务是否运行及返回内容是否为 JSON。试词页每次随机展示 60 个候选答案，也可自行输入词条。保持服务器终端运行。
+
+同一局域网的玩家访问 `http://主机的局域网IPv4地址:3000`。跨互联网直连仍需公网 IPv4、路由器 TCP 3000 端口转发和防火墙放行。可用 `PORT` 环境变量更换端口。游戏网页由本机提供；**隐藏词和提示词会发送到你配置的模型接口**。远端服务可能收费；若模型确实运行在本机，则没有云端按次 API 费用。
 
 ## 玩法
 

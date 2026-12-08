@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-test('提示词判分失败时保留输入，等待期间显示状态并阻止重复提交', async () => {
+test('提示失败可重试，并且房间内可以退出返回首页', async () => {
   const listeners = new Map();
   const input = {
     dataset: { draft: 'hint' }, type: 'text', value: '', selectionStart: 0,
@@ -72,4 +72,16 @@ test('提示词判分失败时保留输入，等待期间显示状态并阻止�
   requests[1].resolve({ ok: true, json: async () => ({ ok: true }) });
   await retry;
   assert.equal(input.value, '');
+  assert.match(app.innerHTML, /data-action="leave"[^>]*>退出房间/);
+  const clickLeave = () => listeners.get('click')({
+    target: { closest: () => ({ dataset: { action: 'leave' } }) }
+  });
+  const leaving = clickLeave();
+  assert.equal(requests.length, 3);
+  assert.equal(saved.has('hidden-word-session'), true);
+  requests[2].resolve({ ok: false, json: async () => ({ error: '暂时无法退出' }) });
+  await leaving;
+  assert.equal(saved.has('hidden-word-session'), false);
+  assert.match(app.innerHTML, /entry-form/);
+  assert.match(app.innerHTML, /服务器未确认离场/);
 });

@@ -108,6 +108,7 @@ function shell(title, content) {
           <span class="room-code">房间 <b>${state.code}</b></span>
           <button class="text-button" data-action="copy" data-url="${escapeHtml(shareUrl)}">复制邀请链接</button>
           <button class="text-button" data-action="rules">规则</button>
+          <button class="text-button" data-action="leave">退出房间</button>
         </div>
       </header>
       <div class="main-grid">
@@ -373,11 +374,26 @@ app.addEventListener('click', async event => {
     if (confirm('移除这位玩家？')) await action('removePlayer', { playerId: button.dataset.playerId });
   }
   if (name === 'leave') {
+    if (pendingAction || !session) return;
+    pendingAction = true;
+    pendingMessage = '正在退出房间，请稍候…';
+    errorMessage = '';
+    render();
+    let leaveError = '';
+    try {
+      await api('action', { code: session.code, token: session.token, action: 'leave' });
+    } catch {
+      leaveError = '已返回首页，但服务器未确认离场；如席位仍被占用，请联系房主移除。';
+    }
     stream?.close();
+    stream = null;
     session = null;
     state = null;
     localStorage.removeItem('hidden-word-session');
     history.replaceState({}, '', '/');
+    pendingAction = false;
+    pendingMessage = '';
+    errorMessage = leaveError;
     render();
   }
 });

@@ -298,6 +298,62 @@ function requireHost(room, player) {
 async function act(room, player, body) {
   const turn = room.turn;
   switch (body.action) {
+    case 'leave': {
+      room.players = room.players.filter(item => item.id !== player.id);
+      for (const connection of listeners.get(room.code) || []) {
+        if (connection.player.id === player.id) {
+          connection.response.end();
+          listeners.get(room.code).delete(connection);
+        }
+      }
+      if (!room.players.length) {
+        clearTimeout(timers.get(room.code));
+        timers.delete(room.code);
+        rooms.delete(room.code);
+        saveRooms();
+        return;
+      }
+      if (room.hostId === player.id) room.hostId = room.players[0].id;
+      if (room.phase === 'lobby' || room.phase === 'finished') {
+        publish(room);
+        return;
+      }
+      if (room.phase === 'envelope') {
+        if (room.players.length < 2) {
+          room.phase = 'lobby';
+          room.envelopes = [];
+          room.order = [];
+          for (const remaining of room.players) remaining.envelope = null;
+        } else if (room.players.every(item => item.envelope !== null)) {
+          startTurn(room);
+          return;
+        }
+        publish(room);
+        return;
+      }
+      const oldIndex = room.order.indexOf(player.id);
+      room.order = room.order.filter(id => id !== player.id);
+      if (oldIndex >= 0 && oldIndex < room.turnIndex) room.turnIndex--;
+      if (room.players.length < 2) {
+        room.phase = 'finished';
+        room.turn = null;
+        room.deadline = null;
+        publish(room);
+        return;
+      }
+      if (turn?.setterId === player.id) {
+        startTurn(room);
+        return;
+      }
+      if (turn) delete turn.guesses[player.id];
+      if (room.phase === 'guess' &&
+          Object.keys(turn.guesses).length === room.players.length - 1) {
+        resolveGuesses(room);
+        return;
+      }
+      publish(room);
+      return;
+    }
     case 'setPieces': {
       requireHost(room, player);
       if (room.phase !== 'lobby') throw new Error('游戏已经开始');
@@ -605,7 +661,7 @@ export function createGameServer() {
         if (!player) throw new Error('房间身份无效');
         player.lastSeen = Date.now();
         await enqueue(room, async () => {
-          await expireIfNeeded(room);
+          if (body.action !== 'leave') await expireIfNeeded(room);
           await act(room, player, body);
         });
         json(response, 200, { ok: true });

@@ -278,6 +278,91 @@ test('第十个提示的自动补词失败时可直接重试提交', async () =>
   assert.equal((await state(setter)).phase, 'guess');
 });
 
+test('大厅退出会释放席位，房主退出后自动转交房主', async () => {
+  const host = await post('create', { name: '退出房主' });
+  const guest = await post('join', { code: host.code, name: '接任玩家' });
+  const third = await post('join', { code: host.code, name: '其他玩家' });
+  await act(host, 'leave');
+  const guestView = await state(guest);
+  assert.equal(guestView.players.length, 2);
+  assert.equal(guestView.hostId, guestView.you);
+  await act(guest, 'start');
+  assert.equal((await state(third)).phase, 'envelope');
+  const formerHost = await fetch(base + '/api/state?code=' + host.code + '&token=' + host.token);
+  assert.equal(formerHost.status, 400);
+});
+
+test('出题人退出后跳到下一位，猜词者退出后可立即结算', async () => {
+  const sessions = [await post('create', { name: '离场甲' })];
+  sessions.push(await post('join', { code: sessions[0].code, name: '离场乙' }));
+  sessions.push(await post('join', { code: sessions[0].code, name: '离场丙' }));
+  await act(sessions[0], 'start');
+  for (let i = 0; i < sessions.length; i++) {
+    await act(sessions[i], 'chooseEnvelope', { index: i });
+  }
+  const views = await Promise.all(sessions.map(state));
+  const setterIndex = views.findIndex(view => view.turn.setterId === view.you);
+  await act(sessions[setterIndex], 'leave');
+  const remaining = sessions.filter((_, index) => index !== setterIndex);
+  let current = await state(remaining[0]);
+  assert.equal(current.players.length, 2);
+  assert.equal(current.phase, 'select');
+  const nextSetter = (await Promise.all(remaining.map(state)))
+    .findIndex(view => view.turn.setterId === view.you);
+  const setter = remaining[nextSetter];
+  const guesser = remaining[1 - nextSetter];
+  await act(setter, 'chooseWord', { word: (await state(setter)).yourWords[0] });
+  await act(setter, 'finishHints');
+  await act(guesser, 'leave');
+  current = await state(setter);
+  assert.equal(current.phase, 'finished');
+  assert.equal(current.players.length, 1);
+});
+
+test('猜词者离场后剩余答案交齐会立即结算', async () => {
+  const sessions = [await post('create', { name: '猜词甲' })];
+  sessions.push(await post('join', { code: sessions[0].code, name: '猜词乙' }));
+  sessions.push(await post('join', { code: sessions[0].code, name: '猜词丙' }));
+  await act(sessions[0], 'start');
+  for (let i = 0; i < sessions.length; i++) {
+    await act(sessions[i], 'chooseEnvelope', { index: i });
+  }
+  const views = await Promise.all(sessions.map(state));
+  const setterIndex = views.findIndex(view => view.turn.setterId === view.you);
+  const setter = sessions[setterIndex];
+  const guessers = sessions.filter((_, index) => index !== setterIndex);
+  await act(setter, 'chooseWord', { word: (await state(setter)).yourWords[0] });
+  await act(setter, 'finishHints');
+  await act(guessers[0], 'guesses', { answers: ['错误答案'] });
+  await act(guessers[1], 'leave');
+  const current = await state(setter);
+  assert.equal(current.phase, 'result');
+  assert.equal(current.players.length, 2);
+  assert.equal(current.turn.readyCount, 1);
+});
+
+test('模型补词故障且提示计时结束时仍可退出房间', async () => {
+  const host = await post('create', { name: '超时房主' });
+  const guest = await post('join', { code: host.code, name: '超时玩家' });
+  await act(host, 'start');
+  await act(host, 'chooseEnvelope', { index: 0 });
+  await act(guest, 'chooseEnvelope', { index: 1 });
+  const current = await state(host);
+  const setter = current.turn.setterId === current.you ? host : guest;
+  const leaving = setter === host ? guest : host;
+  await act(setter, 'chooseWord', { word: (await state(setter)).yourWords[0] });
+  const now = Date.now;
+  failSuggestion = true;
+  Date.now = () => now() + 16 * 60_000;
+  try {
+    await act(leaving, 'leave');
+  } finally {
+    Date.now = now;
+    failSuggestion = false;
+  }
+  assert.equal((await state(setter)).phase, 'finished');
+});
+
 after(async () => {
   await new Promise(resolve => server.close(resolve));
   globalThis.fetch = nativeFetch;

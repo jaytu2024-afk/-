@@ -4,8 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { warmup } from './similarity.mjs';
-import { relatedCandidates, scoreWords } from './scoring.mjs';
+import { scoreWords, suggestHint } from './gpt-scoring.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataPath = process.env.DATA_FILE || path.join(root, 'data', 'rooms.json');
@@ -62,19 +61,7 @@ async function similarity(secret, hint) {
 }
 
 async function closestWord(secret, shown) {
-  const pool = new Set(bank.words);
-  const candidates = relatedCandidates(secret).filter(word => pool.has(word) &&
-    !shown.has(word));
-  if (candidates.length < 12) {
-    candidates.push(...shuffle(bank.words).filter(word => word !== secret &&
-      !shown.has(word)).slice(0, 20));
-  }
-  const scored = [];
-  for (const word of new Set(candidates)) {
-    scored.push({ word, score: (await scoreWords(secret, word, { useRemote: false })).score });
-  }
-  scored.sort((a, b) => b.score - a.score);
-  return { word: scored[0].word, score: await similarity(secret, scored[0].word) };
+  return suggestHint(secret, shown);
 }
 
 function saveRooms() {
@@ -156,8 +143,13 @@ function schedule(room) {
   if (!room.deadline) return;
   const wait = Math.max(0, room.deadline - Date.now());
   timers.set(room.code, setTimeout(() => {
-    enqueue(room, () => expireIfNeeded(room)).catch(error =>
-      console.error('房间计时处理失败', room.code, error));
+    enqueue(room, () => expireIfNeeded(room)).catch(error => {
+      console.error('房间计时处理失败', room.code, error.message);
+      if (room.phase === 'hint' && room.deadline && Date.now() >= room.deadline) {
+        room.deadline = Date.now() + 30_000;
+        publish(room);
+      }
+    });
   }, wait + 10));
 }
 
@@ -614,13 +606,12 @@ export function createGameServer() {
       }
       json(response, 404, { error: '页面不存在' });
     } catch (error) {
-      json(response, 400, { error: error.message });
+      json(response, error.status || 400, { error: error.message });
     }
   });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await warmup();
   const server = createGameServer();
   server.listen(port, host, () => {
     console.log('藏词大作战已启动');

@@ -1,13 +1,37 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import fs from 'node:fs';
-import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'cangci-test-'));
 process.env.DATA_FILE = path.join(temporary, 'rooms.json');
+process.env.OPENAI_API_KEY = 'test-key';
+const nativeFetch = globalThis.fetch;
+const modelCalls = [];
+let failModel = false;
+const calibratedScores = new Map([
+  ['作文/写作', 98], ['苹果/平安', 97], ['作文/考试', 96],
+  ['苹果/水果', 94], ['母亲/家人', 94], ['篮球/足球', 91]
+]);
+globalThis.fetch = async (url, options) => {
+  if (url !== 'https://api.openai.com/v1/responses') return nativeFetch(url, options);
+  if (failModel) throw new Error('offline');
+  const body = JSON.parse(options.body);
+  const input = JSON.parse(body.input[1].content);
+  modelCalls.push({ body, input });
+  const key = input.answer + '/' + input.clue;
+  const value = input.task === 'suggest' ?
+    { word: ['线索词', '提示词', '猜测词', '推理词'].find(word =>
+      word !== input.answer && !input.shown.includes(word)),
+    score: 92, reason: '与答案直接相关的提示' } :
+    { score: input.answer === input.clue ? 100 : calibratedScores.get(key) || 62,
+      reason: 'GPT 按判分 SKILL 给出的词语关系依据' };
+  return { ok: true, json: async () => ({ status: 'completed', output: [
+    { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(value) }] }
+  ] }) };
+};
 const { createGameServer } = await import('./server.js');
 const server = createGameServer();
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -157,102 +181,35 @@ test('单人试词展示候选答案，并为自由词条计算与游戏相同�
   const matched = await post('lab/score', { answer: '量子纠缠', clue: '粒子物理' });
   assert(Number.isFinite(matched.score));
   assert(matched.score >= 0 && matched.score <= 100);
+  assert.match(matched.reason, /SKILL/);
   const again = await post('lab/score', { answer: '量子纠缠', clue: '粒子物理' });
   assert.equal(matched.score, again.score);
   assert.equal((await post('lab/score', { answer: '苹果', clue: '苹果' })).score, 100);
-  const cases = [
-    ['苹果', '水果', 'hierarchy', 80],
-    ['番茄', '西红柿', 'synonym', 90],
-    ['高兴', '悲伤', 'opposite', 80],
-    ['医生', '医院', 'scene', 75],
-    ['老师', '学校', 'scene', 70],
-    ['汽车', '轮胎', 'scene', 75]
-  ];
-  for (const [answer, clue, signal, minimum] of cases) {
-    const result = await post('lab/score', { answer, clue });
-    assert(result.score >= minimum, `${answer}/${clue}: ${result.score}`);
-    assert(result.signals[signal] > 0, `${answer}/${clue} 缺少 ${signal}`);
-  }
-  const unrelated = await post('lab/score', { answer: '苹果', clue: '汽车' });
-  assert(unrelated.score < 50);
   await post('lab/score', { answer: 'abc', clue: '苹果' }, 400);
 });
 
-test('强关联、同类、弱关联和无关词落入对应分档', async () => {
-  const cases = [
-    ['情侣', '分手', 95, 100],
-    ['情侣', '约会', 95, 100],
-    ['情侣', '夫妻', 85, 95],
-    ['龙须面', '阳春面', 85, 95],
-    ['匕首', '凶杀', 95, 100],
-    ['污染', '净化', 95, 100],
-    ['面包', '面条', 50, 85],
-    ['猫', '狗', 85, 95],
-    ['苹果', '刀子', 50, 85],
-    ['医生', '药物', 85, 95],
-    ['咖啡', '早晨', 50, 85],
-    ['苹果', '汽车', 0, 50],
-    ['匕首', '苹果', 0, 50]
-  ];
-  for (const [answer, clue, minimum, maximum] of cases) {
-    const { score } = await post('lab/score', { answer, clue });
-    assert(score >= minimum && score < maximum,
-      `${answer}/${clue} 得 ${score}，期望 ${minimum}–${maximum}`);
+test('游戏和试词页只使用 GPT 判分，并采用六组 SKILL 校准锚点', async () => {
+  for (const [pair, expected] of calibratedScores) {
+    const [answer, clue] = pair.split('/');
+    assert.equal((await post('lab/score', { answer, clue })).score, expected);
   }
-  const strong = await post('lab/score', { answer: '情侣', clue: '分手' });
-  assert(strong.score < 99.9, '不同词的强关联仍应保留分数区分');
+  assert(modelCalls.some(item => item.input.task === 'suggest'),
+    '阶段结束的系统补词也应交给 GPT');
+  assert(modelCalls.every(item => item.body.input[0].content.includes('作文／写作')));
 });
 
-test('亲缘近义和成员关系高于泛泛的人际关系', async () => {
-  const cases = [
-    ['亲属', '家人', 95, 100],
-    ['亲人', '家人', 95, 100],
-    ['父亲', '家人', 85, 95],
-    ['侄子', '家人', 85, 95],
-    ['亲属', '家庭', 85, 95],
-    ['亲属', '朋友', 50, 85],
-    ['家人', '朋友', 50, 85],
-    ['同学', '家人', 50, 85]
-  ];
-  for (const [answer, clue, minimum, maximum] of cases) {
-    const { score } = await post('lab/score', { answer, clue });
-    assert(score >= minimum && score < maximum,
-      `${answer}/${clue} 得 ${score}，期望 ${minimum}–${maximum}`);
-  }
-});
-
-test('可选远端关系服务提高分数，服务故障时退回本地分数', async () => {
-  const remote = http.createServer(async (request, response) => {
-    assert.equal(request.url, '/api/generate');
-    let body = '';
-    for await (const chunk of request) body += chunk;
-    assert.equal(JSON.parse(body).model, 'test-model');
-    response.setHeader('Content-Type', 'application/json');
-    response.end(JSON.stringify({ response: JSON.stringify({
-      band: 'strong', confidence: 0.8
-    }) }));
-  });
-  await new Promise(resolve => remote.listen(0, '127.0.0.1', resolve));
-  process.env.REMOTE_OLLAMA_URL = 'http://127.0.0.1:' + remote.address().port;
-  process.env.REMOTE_OLLAMA_MODEL = 'test-model';
-  process.env.REMOTE_OLLAMA_TIMEOUT_MS = '1000';
+test('OpenAI API 不可用时明确报错，不退回旧算法', async () => {
+  failModel = true;
   try {
-    const promoted = await post('lab/score', { answer: '咖啡', clue: '清晨' });
-    assert(promoted.score >= 95);
-    assert(promoted.signals.remote >= 95);
-    await new Promise(resolve => remote.close(resolve));
-    const fallback = await post('lab/score', { answer: '茶杯', clue: '早晨' });
-    assert(Number.isFinite(fallback.score));
-    assert.equal(fallback.signals.remote, undefined);
+    const failed = await post('lab/score', { answer: '独特词', clue: '另一词' }, 503);
+    assert.match(failed.error, /OpenAI API/);
   } finally {
-    if (remote.listening) await new Promise(resolve => remote.close(resolve));
-    delete process.env.REMOTE_OLLAMA_URL;
-    delete process.env.REMOTE_OLLAMA_MODEL;
-    delete process.env.REMOTE_OLLAMA_TIMEOUT_MS;
+    failModel = false;
   }
 });
 
 after(async () => {
   await new Promise(resolve => server.close(resolve));
+  globalThis.fetch = nativeFetch;
   fs.rmSync(temporary, { recursive: true, force: true });
 });

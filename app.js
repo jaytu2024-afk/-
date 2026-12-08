@@ -193,7 +193,7 @@ function renderHint() {
     ${ownTurn ? `<div class="secret-card"><span>你藏的词</span><strong>${escapeHtml(state.turn.secret)}</strong><small>提示词达到 95% 时立即进入猜测</small></div>
       <form id="hint-form" class="submit-row"><label class="sr-only" for="hint-word">输入提示名词</label><input id="hint-word" name="hint" data-draft="hint" maxlength="8" autocomplete="off" placeholder="输入任意中文提示词" required><button class="primary">提交提示</button></form>
       <button class="secondary" data-action="finish-hints">提前结束并公开最接近的词</button>
-      <p class="fine">每阶段最多 10 个词、15 分钟。相似度由本机模型计算，提示词可自由输入。</p>` :
+      <p class="fine">每阶段最多 10 个词、15 分钟。相似度由 GPT 按判分 SKILL 计算，提示词可自由输入。</p>` :
       `<div class="waiting-card small"><div class="pulse"></div><p>等 ${escapeHtml(setter.name)} 提交提示。先记录每个词和它的分数。</p></div>`}
     <h2 class="section-title">已公开的线索</h2>${hintHistory()}
     ${state.you === state.hostId ? '<button class="danger-link" data-action="skip-turn">出题人掉线？跳过本回合</button>' : ''}`;
@@ -289,7 +289,7 @@ function showRules() {
     <p>出题人每阶段有 15 分钟，最多提交 10 个相关名词。每个提示都显示与隐藏词的关联度。达到 95% 立即停笔；如果时间或次数用完，系统自动补出最接近的词。</p>
     <p>其他人有 5 分钟同时提交答案。每人一次猜测机会，也可花 1 枚皮斯同时交两个不同答案。猜中者各得 1 分，出题回合立即结束。</p>
     <p>全员猜错时，出题人按阶段依次得 1、2、3 分，然后继续给提示，最多三阶段。第二轮全部得分翻倍，两轮总分决定名次。</p>
-    <p class="fine">信封从八千多个常见名词中随机生成。判分结合语义、场景关系、读音、反义、上下位等线索；提示词和猜测词仍可自由输入。同一对词每次得到相同分数。</p>
+    <p class="fine">信封从四千多个常见名词中随机生成。GPT 按判分 SKILL 综合词语关系给分；提示词和猜测词仍可自由输入。同一对词在本次服务运行期间使用缓存分数。</p>
   </section>`;
   overlay.addEventListener('click', event => {
     if (event.target === overlay || event.target.closest('.close-button')) overlay.remove();

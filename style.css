@@ -241,8 +241,7 @@ em { font-style: normal; font-size: .7rem; font-weight: 500; color: #88d5ce; mar
 .lab-form button { width: 100%; }
 .lab-latest { margin: 24px 0; min-height: 92px; display: grid; place-items: center; border: 1px dashed #466a77; border-radius: 13px; color: #9bb2c0; }
 .lab-result { width: 100%; }
-.lab-signals { display: flex; flex-wrap: wrap; gap: 7px; padding: 0 15px 14px; }
-.lab-signals span { padding: 4px 8px; border-radius: 7px; background: #24485a; color: #c6e1df; font-size: .82rem; }
+.lab-reason { margin: 0; padding: 0 15px 15px; color: #c6e1df; line-height: 1.6; }
 .lab-latest p { margin: 0; }
 .lab-score { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px; }
 .lab-score strong { color: #99ebdf; font-size: clamp(1.9rem, 4vw, 2.8rem); font-variant-numeric: tabular-nums; }

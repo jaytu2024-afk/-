@@ -123,7 +123,9 @@ async function askModel(input, context, fields) {
         '\n只输出一个 JSON 对象，字段：' + fields.schema + '。不要 Markdown 或额外文字。' },
       { role: 'user', content: JSON.stringify(input) }
     ],
-    stream: false
+    stream: false,
+    max_tokens: 300,
+    chat_template_kwargs: { enable_thinking: false }
   };
   const headers = { 'Content-Type': 'application/json' };
   if (config.apiKey) headers.Authorization = 'Bearer ' + config.apiKey;

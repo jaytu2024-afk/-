@@ -67,8 +67,6 @@ test('自由中文提示、隐藏信息、双答案消费与两轮结算', async
   const host = await post('create', { name: '甲' });
   const guest = await post('join', { code: host.code, name: '乙' });
   await act(host, 'start');
-  await act(host, 'chooseEnvelope', { index: 0 });
-  await act(guest, 'chooseEnvelope', { index: 1 });
 
   let usedExtra = false;
   for (let turn = 0; turn < 4; turn++) {
@@ -113,29 +111,78 @@ test('自由中文提示、隐藏信息、双答案消费与两轮结算', async
   assert.match(await page.text(), /藏词大作战/);
 });
 
-test('八人信封的答案互不重复', async () => {
+test('开局自动发给八人信封，答案互不重复', async () => {
   const sessions = [await post('create', { name: '房主' })];
   for (let i = 1; i < 8; i++) {
     sessions.push(await post('join', { code: sessions[0].code, name: '玩家' + i }));
   }
   await act(sessions[0], 'start');
-  for (let i = 0; i < 8; i++) {
-    await act(sessions[i], 'chooseEnvelope', { index: i });
-  }
   const words = [];
   for (const session of sessions) {
-    words.push(...(await state(session)).yourWords);
+    const view = await state(session);
+    assert.equal(view.phase, 'select');
+    assert.equal(view.yourWords.length, 5);
+    words.push(...view.yourWords);
   }
   assert.equal(words.length, 40);
   assert.equal(new Set(words).size, 40);
+});
+
+test('旧版停在选信封阶段的房间在重启后自动分发信封', async () => {
+  const savedPath = path.join(temporary, 'legacy-rooms.json');
+  const legacyRoom = {
+    code: '111111', hostId: 'old-host', phase: 'envelope', round: 1,
+    turnIndex: 0, order: ['old-host', 'old-guest'], turn: null,
+    history: [], deadline: null,
+    envelopes: [
+      ['苹果', '水果', '香蕉', '橘子', '葡萄'],
+      ['母亲', '家人', '亲属', '朋友', '邻居']
+    ],
+    players: [
+      { id: 'old-host', token: 'host-token', name: '旧房主', score: 0,
+        pieces: 1, envelope: null, usedWords: [] },
+      { id: 'old-guest', token: 'guest-token', name: '旧玩家', score: 0,
+        pieces: 1, envelope: null, usedWords: [] }
+    ]
+  };
+  const singlePlayerRoom = {
+    ...legacyRoom, code: '222222', hostId: 'old-host',
+    players: [legacyRoom.players[0]], order: ['old-host']
+  };
+  fs.writeFileSync(savedPath, JSON.stringify([legacyRoom, singlePlayerRoom]));
+  const originalDataPath = process.env.DATA_FILE;
+  process.env.DATA_FILE = savedPath;
+  try {
+    const { createGameServer: createLegacyServer } = await import('./server.js?legacy-room');
+    const legacyServer = createLegacyServer();
+    await new Promise(resolve => legacyServer.listen(0, '127.0.0.1', resolve));
+    try {
+      const legacyBase = 'http://127.0.0.1:' + legacyServer.address().port;
+      for (const token of ['host-token', 'guest-token']) {
+        const response = await fetch(legacyBase + '/api/state?code=111111&token=' + token);
+        assert.equal(response.status, 200);
+        const view = await response.json();
+        assert.equal(view.phase, 'select');
+        assert.equal(view.yourWords.length, 5);
+      }
+      const singleResponse = await fetch(legacyBase +
+        '/api/state?code=222222&token=host-token');
+      assert.equal(singleResponse.status, 200);
+      const singleView = await singleResponse.json();
+      assert.equal(singleView.phase, 'lobby');
+      assert.equal(singleView.yourWords.length, 0);
+    } finally {
+      await new Promise(resolve => legacyServer.close(resolve));
+    }
+  } finally {
+    process.env.DATA_FILE = originalDataPath;
+  }
 });
 
 test('连续三阶段无人猜中时，出题人累计获得六分', async () => {
   const host = await post('create', { name: '丙' });
   const guest = await post('join', { code: host.code, name: '丁' });
   await act(host, 'start');
-  await act(host, 'chooseEnvelope', { index: 0 });
-  await act(guest, 'chooseEnvelope', { index: 1 });
   const first = await state(host);
   const setter = first.turn.setterId === first.you ? host : guest;
   const guesser = setter === host ? guest : host;
@@ -231,15 +278,13 @@ test('模型未配置或不可用时不能开局，恢复后可以重试', async
     failModel = false;
   }
   await act(host, 'start');
-  assert.equal((await state(host)).phase, 'envelope');
+  assert.equal((await state(host)).phase, 'select');
 });
 
 test('开局后模型暂时失联时提示词不计入回合，恢复后可重新提交', async () => {
   const host = await post('create', { name: '重试房主' });
   const guest = await post('join', { code: host.code, name: '重试玩家' });
   await act(host, 'start');
-  await act(host, 'chooseEnvelope', { index: 0 });
-  await act(guest, 'chooseEnvelope', { index: 1 });
   const current = await state(host);
   const setter = current.turn.setterId === current.you ? host : guest;
   await act(setter, 'chooseWord', { word: (await state(setter)).yourWords[0] });
@@ -258,8 +303,6 @@ test('第十个提示的自动补词失败时可直接重试提交', async () =>
   const host = await post('create', { name: '补词房主' });
   const guest = await post('join', { code: host.code, name: '补词玩家' });
   await act(host, 'start');
-  await act(host, 'chooseEnvelope', { index: 0 });
-  await act(guest, 'chooseEnvelope', { index: 1 });
   const current = await state(host);
   const setter = current.turn.setterId === current.you ? host : guest;
   const word = (await state(setter)).yourWords[0];
@@ -287,7 +330,7 @@ test('大厅退出会释放席位，房主退出后自动转交房主', async ()
   assert.equal(guestView.players.length, 2);
   assert.equal(guestView.hostId, guestView.you);
   await act(guest, 'start');
-  assert.equal((await state(third)).phase, 'envelope');
+  assert.equal((await state(third)).phase, 'select');
   const formerHost = await fetch(base + '/api/state?code=' + host.code + '&token=' + host.token);
   assert.equal(formerHost.status, 400);
 });
@@ -297,9 +340,6 @@ test('出题人退出后跳到下一位，猜词者退出后可立即结算', as
   sessions.push(await post('join', { code: sessions[0].code, name: '离场乙' }));
   sessions.push(await post('join', { code: sessions[0].code, name: '离场丙' }));
   await act(sessions[0], 'start');
-  for (let i = 0; i < sessions.length; i++) {
-    await act(sessions[i], 'chooseEnvelope', { index: i });
-  }
   const views = await Promise.all(sessions.map(state));
   const setterIndex = views.findIndex(view => view.turn.setterId === view.you);
   await act(sessions[setterIndex], 'leave');
@@ -324,9 +364,6 @@ test('猜词者离场后剩余答案交齐会立即结算', async () => {
   sessions.push(await post('join', { code: sessions[0].code, name: '猜词乙' }));
   sessions.push(await post('join', { code: sessions[0].code, name: '猜词丙' }));
   await act(sessions[0], 'start');
-  for (let i = 0; i < sessions.length; i++) {
-    await act(sessions[i], 'chooseEnvelope', { index: i });
-  }
   const views = await Promise.all(sessions.map(state));
   const setterIndex = views.findIndex(view => view.turn.setterId === view.you);
   const setter = sessions[setterIndex];
@@ -345,8 +382,6 @@ test('模型补词故障且提示计时结束时仍可退出房间', async () =>
   const host = await post('create', { name: '超时房主' });
   const guest = await post('join', { code: host.code, name: '超时玩家' });
   await act(host, 'start');
-  await act(host, 'chooseEnvelope', { index: 0 });
-  await act(guest, 'chooseEnvelope', { index: 1 });
   const current = await state(host);
   const setter = current.turn.setterId === current.you ? host : guest;
   const leaving = setter === host ? guest : host;

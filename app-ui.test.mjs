@@ -85,3 +85,37 @@ test('提示失败可重试，并且房间内可以退出返回首页', async ()
   assert.match(app.innerHTML, /entry-form/);
   assert.match(app.innerHTML, /服务器未确认离场/);
 });
+
+test('开局后等待出题的玩家能看到系统分配给自己的信封词', async () => {
+  const app = {
+    innerHTML: '',
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+    addEventListener() {}
+  };
+  const session = JSON.stringify({ code: '123456', token: 'guest-token' });
+  const state = {
+    code: '123456', you: 'guest', hostId: 'host', phase: 'select',
+    round: 1, turnNumber: 1, totalTurns: 2, deadline: null,
+    players: [
+      { id: 'host', name: '甲', score: 0, pieces: 1 },
+      { id: 'guest', name: '乙', score: 0, pieces: 1 }
+    ],
+    yourWords: ['苹果', '水果', '香蕉', '橘子', '葡萄'], usedWords: [],
+    turn: { setterId: 'host', secret: null }
+  };
+  const context = {
+    document: { querySelector: () => app, activeElement: null },
+    localStorage: { getItem: () => session },
+    location: { origin: 'http://localhost:3000', search: '' },
+    history: { replaceState() {} },
+    URLSearchParams, setInterval() {},
+    EventSource: class { addEventListener() {} close() {} },
+    fetch: async () => ({ ok: true, json: async () => state })
+  };
+  vm.runInNewContext(fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8'), context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(app.innerHTML, /我的信封/);
+  assert.match(app.innerHTML, /苹果/);
+  assert.doesNotMatch(app.innerHTML, /data-action="envelope"/);
+});

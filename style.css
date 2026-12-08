@@ -156,8 +156,6 @@ em { font-style: normal; font-size: .7rem; font-weight: 500; color: #88d5ce; mar
 .remove-button, .danger-link { color: #dfaaa8; background: none; border: 0; padding: 7px; font-size: .88rem; }
 .remove-button:hover, .danger-link:hover { color: #ffd3d1; }
 .danger-link { display: block; margin: 22px auto 0; }
-.envelope-waiting { margin-top: 28px; }
-.envelope-waiting > div { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #29445a; padding: 7px 0; }
 .waiting { color: #9bb4c1; text-align: center; padding: 18px; }
 .waiting-card { display: grid; place-items: center; min-height: 220px; background: #12243a; border: 1px solid #2f4a60; border-radius: 18px; text-align: center; padding: 24px; color: #bdced9; }
 .waiting-card.small { min-height: 110px; }
@@ -165,15 +163,7 @@ em { font-style: normal; font-size: .7rem; font-weight: 500; color: #88d5ce; mar
 .pulse { width: 15px; height: 15px; background: #83ddd6; border-radius: 50%; margin-bottom: 14px; box-shadow: 0 0 0 10px #67d1c31a; animation: pulse 2s ease-in-out infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 22px #67d1c300; } }
 
-.envelopes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 26px 0; }
-.envelope { position: relative; min-height: 158px; padding: 20px; background: #18314a; color: white; border: 1px solid #3b5b73; border-radius: 15px; text-align: left; }
-.envelope:not(:disabled):hover { border-color: #88e7db; transform: translateY(-2px); }
-.envelope span { display: block; font-size: 1.5rem; color: #8cdecf; }
-.envelope b { position: absolute; right: 17px; top: 17px; font-size: 2.8rem; font-weight: 500; opacity: .55; }
-.envelope small { display: block; margin-top: 38px; color: #aac0d0; }
-.envelope.selected { border-color: #78dace; background: #1c4a50; opacity: 1; }
-.envelope.taken:not(.selected) { opacity: .42; }
-.personal-words { padding: 18px; border: 1px solid #3f5e74; border-radius: 14px; background: #12283c; }
+.personal-words { margin-top: 18px; padding: 18px; border: 1px solid #3f5e74; border-radius: 14px; background: #12283c; }
 .personal-words h2 { font-size: 1rem; }
 .word-chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .word-chips span { padding: 7px 13px; border: 1px solid #5b7183; border-radius: 999px; }
@@ -276,8 +266,6 @@ em { font-style: normal; font-size: .7rem; font-weight: 500; color: #88d5ce; mar
   .room-code { width: 100%; text-align: right; }
   .brand small { display: none; }
   .main-grid { gap: 24px; padding-top: 26px; }
-  .envelopes { grid-template-columns: repeat(2, 1fr); }
-  .envelope { min-height: 135px; }
   .submit-row { display: grid; }
   .hint { grid-template-columns: 65px minmax(0, 1fr) 65px; padding: 11px; gap: 6px; }
   .hint small { grid-column: 2 / 4; }

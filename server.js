@@ -75,7 +75,21 @@ function loadRooms() {
   if (!fs.existsSync(dataPath)) return;
   try {
     const saved = JSON.parse(fs.readFileSync(dataPath, 'utf8'));
-    for (const room of saved) rooms.set(room.code, room);
+    for (const room of saved) {
+      rooms.set(room.code, room);
+      if (room.phase === 'envelope') {
+        if (room.players.length < 2) {
+          room.phase = 'lobby';
+          room.envelopes = [];
+          room.order = [];
+          for (const player of room.players) player.envelope = null;
+          publish(room);
+        } else {
+          dealEnvelopes(room);
+          startTurn(room);
+        }
+      }
+    }
   } catch (error) {
     throw new Error('无法读取已保存的房间：' + error.message);
   }
@@ -102,11 +116,8 @@ function view(room, player) {
       name: item.name,
       score: item.score,
       pieces: item.pieces,
-      envelope: item.envelope !== null,
       online: Date.now() - (item.lastSeen || 0) < 25_000
     })),
-    envelopeCount: room.envelopes?.length || 0,
-    envelopesTaken: room.players.map(item => item.envelope).filter(item => item !== null),
     yourWords: player.envelope === null ? [] : room.envelopes[player.envelope],
     usedWords: player.usedWords,
     wordPoolSize: bank.words.length,
@@ -189,6 +200,14 @@ function createEnvelopeSet(count) {
   return Array.from({ length: count }, () => shuffle([
     tiers[0].pop(), tiers[0].pop(), tiers[1].pop(), tiers[1].pop(), tiers[2].pop()
   ]));
+}
+
+function dealEnvelopes(room) {
+  const available = shuffle(room.envelopes.map((_, index) => index)
+    .filter(index => !room.players.some(player => player.envelope === index)));
+  for (const player of room.players) {
+    if (player.envelope === null) player.envelope = available.pop();
+  }
 }
 
 function startTurn(room) {
@@ -318,19 +337,6 @@ async function act(room, player, body) {
         publish(room);
         return;
       }
-      if (room.phase === 'envelope') {
-        if (room.players.length < 2) {
-          room.phase = 'lobby';
-          room.envelopes = [];
-          room.order = [];
-          for (const remaining of room.players) remaining.envelope = null;
-        } else if (room.players.every(item => item.envelope !== null)) {
-          startTurn(room);
-          return;
-        }
-        publish(room);
-        return;
-      }
       const oldIndex = room.order.indexOf(player.id);
       room.order = room.order.filter(id => id !== player.id);
       if (oldIndex >= 0 && oldIndex < room.turnIndex) room.turnIndex--;
@@ -367,7 +373,7 @@ async function act(room, player, body) {
     }
     case 'removePlayer': {
       requireHost(room, player);
-      if (!['lobby', 'envelope'].includes(room.phase)) {
+      if (room.phase !== 'lobby') {
         throw new Error('游戏已经进入出题阶段');
       }
       const targetIndex = room.players.findIndex(item => item.id === body.playerId);
@@ -382,12 +388,6 @@ async function act(room, player, body) {
         }
       }
       room.order = room.order.filter(id => id !== body.playerId);
-      if (room.phase === 'envelope' &&
-          room.players.length >= 2 &&
-          room.players.every(item => item.envelope !== null)) {
-        startTurn(room);
-        return;
-      }
       break;
     }
     case 'start': {
@@ -397,26 +397,14 @@ async function act(room, player, body) {
       }
       await checkScoringReady();
       room.envelopes = createEnvelopeSet(room.players.length);
-      room.phase = 'envelope';
+      for (const member of room.players) member.envelope = null;
+      dealEnvelopes(room);
       room.round = 1;
       room.order = shuffle(room.players.map(item => item.id));
       room.turnIndex = 0;
       room.history = [];
-      break;
-    }
-    case 'chooseEnvelope': {
-      const index = Number(body.index);
-      if (room.phase !== 'envelope' || player.envelope !== null ||
-          !Number.isInteger(index) || index < 0 || index >= room.envelopes.length ||
-          room.players.some(item => item.envelope === index)) {
-        throw new Error('这个信封已被选择');
-      }
-      player.envelope = index;
-      if (room.players.every(item => item.envelope !== null)) {
-        startTurn(room);
-        return;
-      }
-      break;
+      startTurn(room);
+      return;
     }
     case 'chooseWord': {
       const word = normalizeWord(body.word);

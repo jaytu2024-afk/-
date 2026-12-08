@@ -114,7 +114,7 @@ function shell(title, content) {
       <div class="main-grid">
         <section class="main-panel">
           <div class="phase-heading">
-            <div><span class="eyebrow">${state.phase === 'lobby' ? '等待入场' : state.phase === 'envelope' ? '选取信封' : '第 ' + state.round + ' 轮 · 第 ' + state.turnNumber + ' / ' + state.totalTurns + ' 位出题人'}</span><h1>${title}</h1></div>
+            <div><span class="eyebrow">${state.phase === 'lobby' ? '等待入场' : '第 ' + state.round + ' 轮 · 第 ' + state.turnNumber + ' / ' + state.totalTurns + ' 位出题人'}</span><h1>${title}</h1></div>
             ${state.deadline ? `<div class="timer" id="timer">${timeLeft()}</div>` : ''}
           </div>
           ${errorMessage ? `<p class="error" role="alert">${escapeHtml(errorMessage)}</p>` : ''}
@@ -125,6 +125,7 @@ function shell(title, content) {
           <div class="score-head"><h2>记分牌</h2><span>你是 ${escapeHtml(me?.name)}</span></div>
           <ol class="scores">${[...state.players].sort((a, b) => b.score - a.score).map((player, index) =>
             `<li class="${player.id === state.you ? 'own' : ''}"><span class="rank">${index + 1}</span><span class="name">${escapeHtml(player.name)}${player.id === state.hostId ? '<em>房主</em>' : ''}</span><span class="points">${player.score}</span><span class="pieces">◆ ${player.pieces}</span></li>`).join('')}</ol>
+          ${state.yourWords?.length ? `<div class="personal-words"><h2>我的信封</h2><div class="word-chips">${state.yourWords.map(word => `<span>${escapeHtml(word)}</span>`).join('')}</div></div>` : ''}
           <div class="sidebar-note">每人首局默认有 1 枚皮斯。提交两个答案会消耗 1 枚。分数与皮斯由服务器结算。</div>
         </aside>
       </div>
@@ -148,7 +149,7 @@ function renderEntry() {
         </form>
         <a class="solo-link" href="/lab">单人试词：查看候选词与相似度 →</a>
         <button class="rule-link" data-action="rules">查看玩法与计分</button>
-        <p class="entry-foot">同一局可容纳 2–8 人。房主启动后，每人挑一个信封。</p>
+        <p class="entry-foot">同一局可容纳 2–8 人。房主启动后，系统给每人发一个信封。</p>
       </section>
     </div>`;
 }
@@ -168,21 +169,6 @@ function renderLobby() {
       '<p class="waiting">等待房主开始</p>'}
     <p class="fine">房主可按大家已有的皮斯数量调整。每人默认 1 枚。</p>`;
   app.innerHTML = shell('召集玩家', content);
-}
-
-function renderEnvelope() {
-  const me = state.players.find(player => player.id === state.you);
-  const picked = me.envelope;
-  const content = `
-    <p class="lead">每个信封里有五个常见名词。两轮分别选一个作隐藏词，第二轮不能重复使用。</p>
-    <div class="envelopes">${Array.from({ length: state.envelopeCount }, (_, index) => {
-      const taken = state.envelopesTaken.includes(index);
-      return `<button class="envelope ${taken ? 'taken' : ''} ${picked === index ? 'selected' : ''}" data-action="envelope" data-index="${index}" ${taken || picked !== null ? 'disabled' : ''}><span>封</span><b>${index + 1}</b><small>${picked === index ? '你的信封' : taken ? '已选' : '可选择'}</small></button>`;
-    }).join('')}</div>
-    ${picked !== null ? `<div class="personal-words"><h2>你的五个词</h2><div class="word-chips">${state.yourWords.map(word => `<span>${escapeHtml(word)}</span>`).join('')}</div></div><p class="waiting">等待其他玩家选好信封</p>` : ''}
-    ${state.you === state.hostId ? `<div class="envelope-waiting"><h2 class="section-title">玩家状态</h2>${state.players.map(player =>
-      `<div><span>${escapeHtml(player.name)} · ${player.envelope !== null ? '已选' : '未选'}</span>${player.id !== state.hostId ? `<button class="remove-button" data-action="remove" data-player-id="${player.id}">移除</button>` : ''}</div>`).join('')}</div>` : ''}`;
-  app.innerHTML = shell('选择信封', content);
 }
 
 function hintHistory() {
@@ -275,7 +261,7 @@ function render() {
     document.activeElement.selectionStart : null;
   if (!state || !session) return renderEntry();
   const pages = {
-    lobby: renderLobby, envelope: renderEnvelope, select: renderSelect,
+    lobby: renderLobby, select: renderSelect,
     hint: renderHint, guess: renderGuess, result: renderResult, finished: renderFinished
   };
   (pages[state.phase] || renderEntry)();
@@ -306,7 +292,7 @@ function showRules() {
   overlay.innerHTML = `<section class="rules-modal" role="dialog" aria-modal="true" aria-label="玩法规则">
     <button class="close-button" aria-label="关闭">×</button>
     <span class="eyebrow">玩法与计分</span><h2>藏词大作战</h2>
-    <p>每人挑一个信封，得到五个中文名词。全场打两轮，每轮每个人都当一次出题人。从信封选一个隐藏词，第二轮不能重复。</p>
+    <p>房主开局后，系统自动给每人发一个有五个中文名词的信封。全场打两轮，每轮每个人都当一次出题人。从信封选一个隐藏词，第二轮不能重复。</p>
     <p>出题人每阶段有 15 分钟，最多提交 10 个相关名词。每个提示都显示与隐藏词的关联度。达到 95% 立即停笔；如果时间或次数用完，系统自动补出最接近的词。</p>
     <p>其他人有 5 分钟同时提交答案。每人一次猜测机会，也可花 1 枚皮斯同时交两个不同答案。猜中者各得 1 分，出题回合立即结束。</p>
     <p>全员猜错时，出题人按阶段依次得 1、2、3 分，然后继续给提示，最多三阶段。第二轮全部得分翻倍，两轮总分决定名次。</p>
@@ -363,7 +349,6 @@ app.addEventListener('click', async event => {
     }
   }
   if (name === 'start') await action('start');
-  if (name === 'envelope') await action('chooseEnvelope', { index: Number(button.dataset.index) });
   if (name === 'word') await action('chooseWord', { word: button.dataset.word });
   if (name === 'continue') await action('continue');
   if (name === 'finish-hints') await action('finishHints');

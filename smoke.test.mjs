@@ -222,6 +222,38 @@ test('连续三阶段无人猜中时，出题人累计获得六分', async () =>
   assert.equal(afterThree.history.length, 3);
 });
 
+test('所有玩家看见字数，出题人持续看到猜词且不能用作后续提示', async () => {
+  const sessions = [await post('create', { name: '字数房主' })];
+  sessions.push(await post('join', { code: sessions[0].code, name: '猜词甲' }));
+  sessions.push(await post('join', { code: sessions[0].code, name: '猜词乙' }));
+  await act(sessions[0], 'start');
+  const views = await Promise.all(sessions.map(state));
+  const setterIndex = views.findIndex(view => view.turn.setterId === view.you);
+  const setter = sessions[setterIndex];
+  const guessers = sessions.filter((_, index) => index !== setterIndex);
+  const secret = (await state(setter)).yourWords[0];
+  await act(setter, 'chooseWord', { word: secret });
+  for (const guesser of guessers) {
+    const view = await state(guesser);
+    assert.equal(view.turn.secret, null);
+    assert.equal(view.turn.secretLength, [...secret].length);
+  }
+  await act(setter, 'finishHints');
+  await act(guessers[0], 'guesses', { answers: ['猜测词'] });
+  const setterView = await state(setter);
+  assert.deepEqual(setterView.turn.guessHistory.map(item => item.answers), [['猜测词']]);
+  assert.deepEqual((await state(guessers[1])).turn.guessHistory, []);
+  await act(guessers[1], 'guesses', { answers: ['另一个词'] });
+  await act(sessions[0], 'continue');
+  const nextStage = await state(setter);
+  assert.equal(nextStage.phase, 'hint');
+  assert.deepEqual(nextStage.turn.guessHistory.map(item => item.answers),
+    [['猜测词'], ['另一个词']]);
+  const rejected = await act(setter, 'hint', { word: '猜测词' }, 400);
+  assert.match(rejected.error, /猜过/);
+  await act(setter, 'hint', { word: '新的线索' });
+});
+
 test('单人试词展示候选答案，并为自由词条计算与游戏相同的分数', async () => {
   const page = await fetch(base + '/lab');
   assert.equal(page.status, 200);
@@ -229,16 +261,17 @@ test('单人试词展示候选答案，并为自由词条计算与游戏相同�
   const wordsResponse = await fetch(base + '/api/lab/words');
   const words = await wordsResponse.json();
   assert.equal(wordsResponse.status, 200);
-  assert(words.total >= 4000 && words.total <= 5000);
+  assert(words.total >= 3000 && words.total <= 4000);
   assert.equal(words.words.length, 60);
   assert.equal(new Set(words.words).size, 60);
   assert(words.words.every(word => [...word].length >= 2 && [...word].length <= 3));
   const pool = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)),
     'answerbank.json'), 'utf8'));
-  for (const familiar of ['家人', '面条', '公司']) {
+  for (const familiar of ['家人', '面条', '公司', '情侣', '礼节', '匕首', '蔷薇']) {
     assert(pool.words.includes(familiar), `${familiar} 应进入常见词答案池`);
   }
-  for (const nicheName of ['石首市', '随州市']) {
+  for (const nicheName of ['石首市', '随州市', '石首', '百度',
+    '无法', '又称', '心想', '有点', '酰胺', '泥灰岩', '单果']) {
     assert(!pool.words.includes(nicheName), `${nicheName} 不适合随机信封`);
   }
   const matched = await post('lab/score', { answer: '量子纠缠', clue: '粒子物理' });

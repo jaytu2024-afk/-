@@ -167,6 +167,9 @@ em { font-style: normal; font-size: .7rem; font-weight: 500; color: #88d5ce; mar
 .personal-words h2 { font-size: 1rem; }
 .word-chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .word-chips span { padding: 7px 13px; border: 1px solid #5b7183; border-radius: 999px; }
+.guess-log ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.guess-log li { display: grid; gap: 3px; border-top: 1px solid #355268; padding-top: 9px; }
+.guess-log li span, .guess-log p { color: #a9becc; font-size: .85rem; }
 .word-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 12px; }
 .word-card { min-height: 112px; background: #19334b; color: white; border: 1px solid #557588; border-radius: 14px; font-size: 1.25rem; }
 .word-card:hover:not(:disabled) { background: #245365; border-color: #93e9dd; }

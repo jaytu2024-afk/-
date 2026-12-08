@@ -126,6 +126,9 @@ function shell(title, content) {
           <ol class="scores">${[...state.players].sort((a, b) => b.score - a.score).map((player, index) =>
             `<li class="${player.id === state.you ? 'own' : ''}"><span class="rank">${index + 1}</span><span class="name">${escapeHtml(player.name)}${player.id === state.hostId ? '<em>房主</em>' : ''}</span><span class="points">${player.score}</span><span class="pieces">◆ ${player.pieces}</span></li>`).join('')}</ol>
           ${state.yourWords?.length ? `<div class="personal-words"><h2>我的信封</h2><div class="word-chips">${state.yourWords.map(word => `<span>${escapeHtml(word)}</span>`).join('')}</div></div>` : ''}
+          ${state.turn?.setterId === state.you && state.turn.secret ? `<div class="personal-words guess-log"><h2>本轮猜过的词</h2>${state.turn.guessHistory?.length ?
+            `<ul>${state.turn.guessHistory.map(item => `<li><span>阶段 ${item.stage} · ${escapeHtml(state.players.find(player => player.id === item.playerId)?.name || '已离场玩家')}</span><strong>${item.answers.map(escapeHtml).join('、')}</strong></li>`).join('')}</ul>` :
+            '<p>暂无猜词记录</p>'}</div>` : ''}
           <div class="sidebar-note">每人首局默认有 1 枚皮斯。提交两个答案会消耗 1 枚。分数与皮斯由服务器结算。</div>
         </aside>
       </div>
@@ -193,7 +196,7 @@ function renderHint() {
   const ownTurn = state.turn.setterId === state.you;
   const setter = state.players.find(player => player.id === state.turn.setterId);
   const content = `
-    <div class="status-line"><span>出题人 <b>${escapeHtml(setter.name)}</b></span><span>阶段 ${state.turn.stage} / 3</span><span>本阶段已出 ${state.turn.stageHintCount} / 10 词</span></div>
+    <div class="status-line"><span>出题人 <b>${escapeHtml(setter.name)}</b></span><span>阶段 ${state.turn.stage} / 3</span><span>隐藏词长度：${state.turn.secretLength} 字</span><span>本阶段已出 ${state.turn.stageHintCount} / 10 词</span></div>
     ${ownTurn ? `<div class="secret-card"><span>你藏的词</span><strong>${escapeHtml(state.turn.secret)}</strong><small>提示词达到 95% 时立即进入猜测</small></div>
       <form id="hint-form" class="submit-row"><label class="sr-only" for="hint-word">输入提示名词</label><input id="hint-word" name="hint" data-draft="hint" maxlength="8" autocomplete="off" placeholder="输入任意中文提示词" required><button class="primary">提交提示</button></form>
       <button class="secondary" data-action="finish-hints">提前结束并公开最接近的词</button>
@@ -210,7 +213,7 @@ function renderGuess() {
   const me = state.players.find(player => player.id === state.you);
   const myGuess = state.turn.guesses[state.you];
   const content = `
-    <div class="status-line"><span>出题人 <b>${escapeHtml(setter.name)}</b></span><span>阶段 ${state.turn.stage} / 3</span><span>已交 ${state.turn.readyCount} / ${state.turn.guesserCount}</span></div>
+    <div class="status-line"><span>出题人 <b>${escapeHtml(setter.name)}</b></span><span>阶段 ${state.turn.stage} / 3</span><span>隐藏词长度：${state.turn.secretLength} 字</span><span>已交 ${state.turn.readyCount} / ${state.turn.guesserCount}</span></div>
     <h2 class="section-title">已公开的线索</h2>${hintHistory()}
     ${ownTurn ? `<div class="waiting-card"><p>等待其他玩家同时交卷。你的答案是 <strong>${escapeHtml(state.turn.secret)}</strong>。</p></div>` :
       myGuess ? `<div class="waiting-card"><p>已交卷：<strong>${myGuess.answers.map(escapeHtml).join('、')}</strong></p><p>其他人交卷后一起揭晓。</p></div>` :
@@ -298,7 +301,7 @@ function showRules() {
     <p>出题人每阶段有 15 分钟，最多提交 10 个相关名词。每个提示都显示与隐藏词的关联度。达到 95% 立即停笔；如果时间或次数用完，系统自动补出最接近的词。</p>
     <p>其他人有 5 分钟同时提交答案。每人一次猜测机会，也可花 1 枚皮斯同时交两个不同答案。猜中者各得 1 分，出题回合立即结束。</p>
     <p>全员猜错时，出题人按阶段依次得 1、2、3 分，然后继续给提示，最多三阶段。第二轮全部得分翻倍，两轮总分决定名次。</p>
-    <p class="fine">信封从四千多个常见名词中随机生成。配置的大模型按判分 SKILL 综合词语关系给分；提示词和猜测词仍可自由输入。同一模型配置下的词对使用缓存分数。</p>
+    <p class="fine">信封从近四千个常见名词中随机生成。配置的大模型按判分 SKILL 综合词语关系给分；提示词和猜测词仍可自由输入。同一模型配置下的词对使用缓存分数。</p>
   </section>`;
   overlay.addEventListener('click', event => {
     if (event.target === overlay || event.target.closest('.close-button')) overlay.remove();

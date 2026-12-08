@@ -157,3 +157,51 @@ test('无人猜中的前两阶段结算页提示隐藏词仍保密', async () =>
   assert.match(app.innerHTML, /隐藏词仍保密/);
   assert.match(app.innerHTML, /即将进入下一阶段/);
 });
+
+test('出题人的提示与猜词页面持续显示字数和此前猜词', async () => {
+  const app = {
+    innerHTML: '',
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+    addEventListener() {}
+  };
+  let stateListener;
+  const state = {
+    code: '123456', you: 'host', hostId: 'host', phase: 'hint',
+    round: 1, turnNumber: 1, totalTurns: 2, deadline: null,
+    players: [
+      { id: 'host', name: '甲', score: 1, pieces: 1 },
+      { id: 'guest', name: '乙', score: 0, pieces: 1 }
+    ],
+    yourWords: ['苹果'], usedWords: ['苹果'],
+    turn: {
+      setterId: 'host', secret: '苹果', secretLength: 2,
+      stage: 2, stageHintCount: 0, hints: [], guesses: {},
+      guessHistory: [{ stage: 1, playerId: 'guest', answers: ['水果'] }]
+    }
+  };
+  const context = {
+    document: { querySelector: () => app, activeElement: null },
+    localStorage: { getItem: () => JSON.stringify({ code: '123456', token: 'host-token' }) },
+    location: { origin: 'http://localhost:3000', search: '' },
+    history: { replaceState() {} },
+    URLSearchParams, setInterval() {},
+    EventSource: class {
+      addEventListener(name, callback) { if (name === 'state') stateListener = callback; }
+      close() {}
+    },
+    fetch: async () => ({ ok: true, json: async () => state })
+  };
+  vm.runInNewContext(fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8'), context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(app.innerHTML, /隐藏词长度：2 字/);
+  assert.match(app.innerHTML, /本轮猜过的词/);
+  assert.match(app.innerHTML, /水果/);
+  state.phase = 'guess';
+  state.turn.readyCount = 0;
+  state.turn.guesserCount = 1;
+  stateListener({ data: JSON.stringify(state) });
+  assert.match(app.innerHTML, /隐藏词长度：2 字/);
+  assert.match(app.innerHTML, /本轮猜过的词/);
+  assert.match(app.innerHTML, /水果/);
+});

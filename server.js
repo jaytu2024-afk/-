@@ -127,8 +127,10 @@ function view(room, player) {
       setterId: turn.setterId,
       stage: turn.stage,
       secret: player.id === turn.setterId || reveal ? turn.secret : null,
+      secretLength: turn.secret ? [...turn.secret].length : null,
       hints: turn.hints,
       stageHintCount: turn.stageHintCount,
+      guessHistory: player.id === turn.setterId ? (turn.guessHistory || []) : [],
       guesses: showingResult ? turn.guesses : (turn.guesses[player.id] ?
         { [player.id]: turn.guesses[player.id] } : {}),
       result: showingResult ? { ...turn.result,
@@ -236,6 +238,7 @@ function startTurn(room) {
     hints: [],
     stageHintCount: 0,
     guesses: {},
+    guessHistory: [],
     result: null
   };
   room.deadline = null;
@@ -433,6 +436,10 @@ async function act(room, player, body) {
           word === turn.secret || turn.hints.some(item => item.word === word)) {
         throw new Error('请输入尚未出现的中文词语，不能提交答案本身');
       }
+      if ((turn.guessHistory || []).some(item => item.answers.includes(word)) ||
+          Object.values(turn.guesses).some(item => item.answers.includes(word))) {
+        throw new Error('本轮其他玩家猜过的词不能作为后续提示');
+      }
       const score = await similarity(turn.secret, word);
       const hint = { word, score, stage: turn.stage, automatic: false };
       if (score >= 95 || turn.stageHintCount === 9) {
@@ -468,6 +475,8 @@ async function act(room, player, body) {
         player.pieces--;
       }
       turn.guesses[player.id] = { answers, spentPiece: answers.length === 2 };
+      if (!turn.guessHistory) turn.guessHistory = [];
+      turn.guessHistory.push({ stage: turn.stage, playerId: player.id, answers });
       if (Object.keys(turn.guesses).length === room.players.length - 1) {
         resolveGuesses(room);
         return;

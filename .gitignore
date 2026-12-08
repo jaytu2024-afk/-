@@ -3,6 +3,7 @@ models/
 data/
 .env
 .env.*
+llm.config.local.json
 *.log
 .venv/
 .wn_data/

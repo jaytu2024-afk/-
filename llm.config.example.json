@@ -1,0 +1,6 @@
+{
+  "apiUrl": "https://api.openai.com/v1/chat/completions",
+  "model": "gpt-6.2-sol",
+  "apiKey": "",
+  "timeoutMs": 120000
+}

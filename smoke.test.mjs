@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'cangci-test-'));
 process.env.DATA_FILE = path.join(temporary, 'rooms.json');
-process.env.OPENAI_API_KEY = 'test-key';
+process.env.LLM_API_URL = 'https://model.example/v1/chat/completions';
+process.env.LLM_MODEL = 'example-model';
+process.env.LLM_API_KEY = 'test-key';
 const nativeFetch = globalThis.fetch;
 const modelCalls = [];
 let failModel = false;
@@ -16,10 +18,10 @@ const calibratedScores = new Map([
   ['苹果/水果', 94], ['母亲/家人', 94], ['篮球/足球', 91]
 ]);
 globalThis.fetch = async (url, options) => {
-  if (url !== 'https://api.openai.com/v1/responses') return nativeFetch(url, options);
+  if (url !== process.env.LLM_API_URL) return nativeFetch(url, options);
   if (failModel) throw new Error('offline');
   const body = JSON.parse(options.body);
-  const input = JSON.parse(body.input[1].content);
+  const input = JSON.parse(body.messages[1].content);
   modelCalls.push({ body, input });
   const key = input.answer + '/' + input.clue;
   const value = input.task === 'suggest' ?
@@ -28,8 +30,8 @@ globalThis.fetch = async (url, options) => {
     score: 92, reason: '与答案直接相关的提示' } :
     { score: input.answer === input.clue ? 100 : calibratedScores.get(key) || 62,
       reason: 'GPT 按判分 SKILL 给出的词语关系依据' };
-  return { ok: true, json: async () => ({ status: 'completed', output: [
-    { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(value) }] }
+  return { ok: true, json: async () => ({ choices: [
+    { message: { content: JSON.stringify(value) } }
   ] }) };
 };
 const { createGameServer } = await import('./server.js');
@@ -188,21 +190,21 @@ test('单人试词展示候选答案，并为自由词条计算与游戏相同�
   await post('lab/score', { answer: 'abc', clue: '苹果' }, 400);
 });
 
-test('游戏和试词页只使用 GPT 判分，并采用六组 SKILL 校准锚点', async () => {
+test('游戏和试词页只使用配置的大模型判分，并采用六组 SKILL 校准锚点', async () => {
   for (const [pair, expected] of calibratedScores) {
     const [answer, clue] = pair.split('/');
     assert.equal((await post('lab/score', { answer, clue })).score, expected);
   }
   assert(modelCalls.some(item => item.input.task === 'suggest'),
-    '阶段结束的系统补词也应交给 GPT');
-  assert(modelCalls.every(item => item.body.input[0].content.includes('作文／写作')));
+    '阶段结束的系统补词也应交给模型');
+  assert(modelCalls.every(item => item.body.messages[0].content.includes('作文／写作')));
 });
 
-test('OpenAI API 不可用时明确报错，不退回旧算法', async () => {
+test('大模型接口不可用时明确报错，不退回旧算法', async () => {
   failModel = true;
   try {
     const failed = await post('lab/score', { answer: '独特词', clue: '另一词' }, 503);
-    assert.match(failed.error, /OpenAI API/);
+    assert.match(failed.error, /模型接口/);
   } finally {
     failModel = false;
   }

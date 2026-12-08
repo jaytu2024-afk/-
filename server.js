@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { scoreWords, suggestHint } from './gpt-scoring.mjs';
+import { scoreWords, suggestHint } from './llm-scoring.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataPath = process.env.DATA_FILE || path.join(root, 'data', 'rooms.json');

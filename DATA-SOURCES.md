@@ -4,4 +4,4 @@
 
 Chinese Open Wordnet 的[许可](https://github.com/bond-lab/cow/blob/main/LICENSE)和 jieba 的 [MIT 许可](https://github.com/fxsjy/jieba/blob/master/LICENSE)分别适用于其来源数据。`build-answerbank.py` 可用本地的 `.wn_data/wn.db` 与 `.source-data/jieba-dict.txt` 重新生成答案池；这些原始文件没有提交到仓库。
 
-判分使用服务器端的 [SKILL.md](skills/word-relation-scoring/SKILL.md) 与 OpenAI API，不读取词网、ConceptNet 或预下载的向量模型。
+判分使用服务器端的 [SKILL.md](skills/word-relation-scoring/SKILL.md) 与用户配置的大模型接口，不读取词网、ConceptNet 或预下载的向量模型。

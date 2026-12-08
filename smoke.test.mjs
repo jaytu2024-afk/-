@@ -13,6 +13,7 @@ process.env.LLM_API_KEY = 'test-key';
 const nativeFetch = globalThis.fetch;
 const modelCalls = [];
 let failModel = false;
+let failSuggestion = false;
 const calibratedScores = new Map([
   ['作文/写作', 98], ['苹果/平安', 97], ['作文/考试', 96],
   ['苹果/水果', 94], ['母亲/家人', 94], ['篮球/足球', 91]
@@ -22,6 +23,7 @@ globalThis.fetch = async (url, options) => {
   if (failModel) throw new Error('offline');
   const body = JSON.parse(options.body);
   const input = JSON.parse(body.messages[1].content);
+  if (failSuggestion && input.task === 'suggest') throw new Error('offline');
   modelCalls.push({ body, input });
   const key = input.answer + '/' + input.clue;
   const value = input.task === 'suggest' ?
@@ -208,6 +210,72 @@ test('大模型接口不可用时明确报错，不退回旧算法', async () =>
   } finally {
     failModel = false;
   }
+});
+
+test('模型未配置或不可用时不能开局，恢复后可以重试', async () => {
+  const host = await post('create', { name: '模型检查房主' });
+  await post('join', { code: host.code, name: '模型检查玩家' });
+  const apiUrl = process.env.LLM_API_URL;
+  process.env.LLM_API_URL = '';
+  try {
+    assert.match((await act(host, 'start', {}, 503)).error, /配置/);
+    assert.equal((await state(host)).phase, 'lobby');
+  } finally {
+    process.env.LLM_API_URL = apiUrl;
+  }
+  failModel = true;
+  try {
+    assert.match((await act(host, 'start', {}, 503)).error, /模型接口/);
+    assert.equal((await state(host)).phase, 'lobby');
+  } finally {
+    failModel = false;
+  }
+  await act(host, 'start');
+  assert.equal((await state(host)).phase, 'envelope');
+});
+
+test('开局后模型暂时失联时提示词不计入回合，恢复后可重新提交', async () => {
+  const host = await post('create', { name: '重试房主' });
+  const guest = await post('join', { code: host.code, name: '重试玩家' });
+  await act(host, 'start');
+  await act(host, 'chooseEnvelope', { index: 0 });
+  await act(guest, 'chooseEnvelope', { index: 1 });
+  const current = await state(host);
+  const setter = current.turn.setterId === current.you ? host : guest;
+  await act(setter, 'chooseWord', { word: (await state(setter)).yourWords[0] });
+  failModel = true;
+  try {
+    assert.match((await act(setter, 'hint', { word: '故障词' }, 503)).error, /模型接口/);
+    assert.equal((await state(setter)).turn.hints.length, 0);
+  } finally {
+    failModel = false;
+  }
+  await act(setter, 'hint', { word: '故障词' });
+  assert.equal((await state(setter)).turn.hints[0].word, '故障词');
+});
+
+test('第十个提示的自动补词失败时可直接重试提交', async () => {
+  const host = await post('create', { name: '补词房主' });
+  const guest = await post('join', { code: host.code, name: '补词玩家' });
+  await act(host, 'start');
+  await act(host, 'chooseEnvelope', { index: 0 });
+  await act(guest, 'chooseEnvelope', { index: 1 });
+  const current = await state(host);
+  const setter = current.turn.setterId === current.you ? host : guest;
+  const word = (await state(setter)).yourWords[0];
+  await act(setter, 'chooseWord', { word });
+  for (let i = 1; i < 10; i++) {
+    await act(setter, 'hint', { word: `提示${'一二三四五六七八九'[i - 1]}` });
+  }
+  failSuggestion = true;
+  try {
+    assert.match((await act(setter, 'hint', { word: '提示十' }, 503)).error, /模型接口/);
+    assert.equal((await state(setter)).turn.stageHintCount, 9);
+  } finally {
+    failSuggestion = false;
+  }
+  await act(setter, 'hint', { word: '提示十' });
+  assert.equal((await state(setter)).phase, 'guess');
 });
 
 after(async () => {

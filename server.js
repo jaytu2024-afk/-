@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { scoreWords, suggestHint } from './llm-scoring.mjs';
+import { checkScoringReady, scoreWords, suggestHint } from './llm-scoring.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataPath = process.env.DATA_FILE || path.join(root, 'data', 'rooms.json');
@@ -150,7 +150,7 @@ function schedule(room) {
         publish(room);
       }
     });
-  }, wait + 10));
+  }, wait + 10).unref());
 }
 
 async function expireIfNeeded(room) {
@@ -218,18 +218,23 @@ function startTurn(room) {
   publish(room);
 }
 
-async function endHints(room) {
+async function endHints(room, pendingHint = null) {
   if (room.phase !== 'hint') return;
   const turn = room.turn;
   const shown = new Set(turn.hints.map(item => item.word));
+  if (pendingHint) shown.add(pendingHint.word);
   const stageHints = turn.hints.filter(item => item.stage === turn.stage);
+  if (pendingHint) stageHints.push(pendingHint);
+  let automaticHint = null;
   if (!stageHints.some(item => item.score >= 95)) {
     const { word, score } = await closestWord(turn.secret, shown);
-    turn.hints.push({
-      word, score,
-      stage: turn.stage, automatic: true
-    });
+    automaticHint = { word, score, stage: turn.stage, automatic: true };
   }
+  if (pendingHint) {
+    turn.hints.push(pendingHint);
+    turn.stageHintCount++;
+  }
+  if (automaticHint) turn.hints.push(automaticHint);
   room.phase = 'guess';
   room.deadline = Date.now() + GUESS_MS;
   publish(room);
@@ -334,6 +339,7 @@ async function act(room, player, body) {
       if (room.phase !== 'lobby' || room.players.length < 2) {
         throw new Error('至少需要两位玩家');
       }
+      await checkScoringReady();
       room.envelopes = createEnvelopeSet(room.players.length);
       room.phase = 'envelope';
       room.round = 1;
@@ -379,12 +385,13 @@ async function act(room, player, body) {
         throw new Error('请输入尚未出现的中文词语，不能提交答案本身');
       }
       const score = await similarity(turn.secret, word);
-      turn.hints.push({ word, score, stage: turn.stage, automatic: false });
-      turn.stageHintCount++;
-      if (score >= 95 || turn.stageHintCount === 10) {
-        await endHints(room);
+      const hint = { word, score, stage: turn.stage, automatic: false };
+      if (score >= 95 || turn.stageHintCount === 9) {
+        await endHints(room, hint);
         return;
       }
+      turn.hints.push(hint);
+      turn.stageHintCount++;
       break;
     }
     case 'finishHints': {

@@ -3,6 +3,8 @@ let state = null;
 let session = JSON.parse(localStorage.getItem('hidden-word-session') || 'null');
 let stream = null;
 let errorMessage = '';
+let pendingAction = false;
+let pendingMessage = '';
 const drafts = {};
 
 function escapeHtml(value) {
@@ -29,12 +31,26 @@ async function api(endpoint, body) {
 }
 
 async function action(actionName, extras = {}) {
+  if (pendingAction) return false;
+  rememberDrafts();
+  pendingAction = true;
+  pendingMessage = actionName === 'hint' ? '模型判分中，请稍候…' :
+    actionName === 'start' ? '正在检查模型连接，请稍候…' :
+      actionName === 'finishHints' ? '模型正在生成补充提示，请稍候…' : '正在提交，请稍候…';
+  errorMessage = '';
+  render();
+  let submitted = false;
   try {
-    errorMessage = '';
     await api('action', { code: session.code, token: session.token, action: actionName, ...extras });
+    submitted = true;
     await refresh();
+    return true;
   } catch (error) {
     errorMessage = error.message;
+    return submitted;
+  } finally {
+    pendingAction = false;
+    pendingMessage = '';
     render();
   }
 }
@@ -101,6 +117,7 @@ function shell(title, content) {
             ${state.deadline ? `<div class="timer" id="timer">${timeLeft()}</div>` : ''}
           </div>
           ${errorMessage ? `<p class="error" role="alert">${escapeHtml(errorMessage)}</p>` : ''}
+          ${pendingAction ? `<p class="waiting" role="status">${escapeHtml(pendingMessage)}</p>` : ''}
           ${content}
         </section>
         <aside class="score-panel">
@@ -277,6 +294,9 @@ function render() {
       if (caret !== null) input.setSelectionRange(caret, caret);
     }
   }
+  if (pendingAction) {
+    for (const button of app.querySelectorAll('button')) button.disabled = true;
+  }
 }
 
 function showRules() {
@@ -315,9 +335,10 @@ app.addEventListener('submit', async event => {
   }
   if (form.id === 'hint-form') {
     const word = form.elements.hint.value.trim();
-    drafts.hint = '';
-    form.elements.hint.value = '';
-    await action('hint', { word });
+    if (await action('hint', { word })) {
+      drafts.hint = '';
+      render();
+    }
   }
   if (form.id === 'guess-form') {
     const answers = [form.elements.answer1.value.trim()];

@@ -156,6 +156,15 @@ function context() {
     version: currentSkill.version + '\0' + config.signature };
 }
 
+export async function checkScoringReady() {
+  const result = await askModel({ task: 'score', answer: '作文', clue: '写作' },
+    context(), {
+      schema: 'score（0–100 的数字）、reason（简短中文依据）',
+      prompt: '请仅依据上述 SKILL 给这一对中文词判分。理由须具体、可核查。'
+    });
+  validateJudgment(result);
+}
+
 export async function scoreWords(a, b) {
   const settings = context();
   const key = settings.version + '\0' + [a, b].sort().join('\0');

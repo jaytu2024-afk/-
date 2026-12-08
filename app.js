@@ -230,7 +230,9 @@ function renderResult() {
   const result = state.turn.result;
   const names = result.correct.map(id => state.players.find(player => player.id === id)?.name).join('、');
   const content = `
-    <div class="reveal-card"><span>隐藏词</span><strong>${escapeHtml(result.secret)}</strong></div>
+    <div class="reveal-card">${result.ended ?
+      `<span>隐藏词</span><strong>${escapeHtml(result.secret)}</strong>` :
+      '<span>隐藏词仍保密</span><strong>下一阶段继续猜</strong>'}</div>
     <div class="result-message">${result.correct.length ?
       `<h2>${escapeHtml(names)} 猜中了</h2><p>每位猜中的玩家获得 ${result.guesserPoints} 分，这个出题回合结束。</p>` :
       `<h2>无人猜中</h2><p>出题人获得 ${result.setterPoints} 分。${result.ended ? '这个出题回合结束。' : '即将进入下一阶段。'}</p>`}</div>

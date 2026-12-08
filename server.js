@@ -101,7 +101,9 @@ function playerFor(room, token) {
 
 function view(room, player) {
   const turn = room.turn;
-  const reveal = room.phase === 'result' || room.phase === 'finished';
+  const showingResult = room.phase === 'result';
+  const reveal = showingResult && turn?.result?.ended;
+  const hideCurrentSecret = turn && !turn.result?.ended;
   return {
     code: room.code,
     hostId: room.hostId,
@@ -127,13 +129,16 @@ function view(room, player) {
       secret: player.id === turn.setterId || reveal ? turn.secret : null,
       hints: turn.hints,
       stageHintCount: turn.stageHintCount,
-      guesses: reveal ? turn.guesses : (turn.guesses[player.id] ?
+      guesses: showingResult ? turn.guesses : (turn.guesses[player.id] ?
         { [player.id]: turn.guesses[player.id] } : {}),
-      result: reveal ? turn.result : null,
+      result: showingResult ? { ...turn.result,
+        secret: reveal ? turn.result.secret : null } : null,
       readyCount: Object.keys(turn.guesses).length,
       guesserCount: room.players.length - 1
     } : null,
-    history: room.history.slice(-8)
+    history: room.history.slice(-8).map(item =>
+      hideCurrentSecret && item.round === room.round &&
+      item.setterId === turn.setterId ? { ...item, secret: null } : item)
   };
 }
 

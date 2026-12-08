@@ -198,12 +198,24 @@ test('连续三阶段无人猜中时，出题人累计获得六分', async () =>
     assert.equal(guessView.turn.secret, null);
     await act(guesser, 'guesses', { answers: ['绝对不会猜中'] });
     const result = await state(setter);
+    const guesserResult = await state(guesser);
     assert.equal(result.phase, 'result');
     assert.equal(result.turn.result.setterPoints, stage);
     assert.equal(result.turn.result.ended, stage === 3);
+    assert.equal(guesserResult.turn.secret, stage === 3 ? word : null);
+    assert.equal(guesserResult.turn.result.secret, stage === 3 ? word : null);
+    for (const item of guesserResult.history) {
+      assert.equal(item.secret, stage === 3 ? word : null);
+    }
     assert.equal(result.players.find(player => player.id === result.you).score,
       stage * (stage + 1) / 2);
     await act(host, 'continue');
+    if (stage < 3) {
+      const nextStage = await state(guesser);
+      assert.equal(nextStage.phase, 'hint');
+      assert.equal(nextStage.turn.secret, null);
+      assert(nextStage.history.every(item => item.secret === null));
+    }
   }
   const afterThree = await state(host);
   assert.equal(afterThree.phase, 'select');

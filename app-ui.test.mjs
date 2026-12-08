@@ -119,3 +119,41 @@ test('开局后等待出题的玩家能看到系统分配给自己的信封词',
   assert.match(app.innerHTML, /苹果/);
   assert.doesNotMatch(app.innerHTML, /data-action="envelope"/);
 });
+
+test('无人猜中的前两阶段结算页提示隐藏词仍保密', async () => {
+  const app = {
+    innerHTML: '',
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+    addEventListener() {}
+  };
+  const session = JSON.stringify({ code: '123456', token: 'guest-token' });
+  const state = {
+    code: '123456', you: 'guest', hostId: 'host', phase: 'result',
+    round: 1, turnNumber: 1, totalTurns: 2, deadline: null,
+    players: [
+      { id: 'host', name: '甲', score: 1, pieces: 1 },
+      { id: 'guest', name: '乙', score: 0, pieces: 1 }
+    ],
+    yourWords: ['苹果'], usedWords: [],
+    turn: {
+      setterId: 'host', secret: null, stage: 1,
+      guesses: { guest: { answers: ['水果'] } },
+      result: { secret: null, correct: [], setterPoints: 1,
+        guesserPoints: 0, ended: false }
+    }
+  };
+  const context = {
+    document: { querySelector: () => app, activeElement: null },
+    localStorage: { getItem: () => session },
+    location: { origin: 'http://localhost:3000', search: '' },
+    history: { replaceState() {} },
+    URLSearchParams, setInterval() {},
+    EventSource: class { addEventListener() {} close() {} },
+    fetch: async () => ({ ok: true, json: async () => state })
+  };
+  vm.runInNewContext(fs.readFileSync(new URL('./app.js', import.meta.url), 'utf8'), context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(app.innerHTML, /隐藏词仍保密/);
+  assert.match(app.innerHTML, /即将进入下一阶段/);
+});
